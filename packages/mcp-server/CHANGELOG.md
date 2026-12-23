@@ -1,0 +1,91 @@
+# Changelog
+
+## 1.46.2 (2026-12-23)
+
+License fix and clearer preflight wording. Reconnect MCP clients after updating.
+
+- A passing preflight no longer says "Ready to hand to an agent". It says whether open questions are recorded, and that it doesn't check whether the plan is right. The six checks and what blocks a build are unchanged.
+- The preflight skill tells the agent to save a decision it notices the request leaves open as an open product choice, even after a pass.
+- The `LICENSE` file is Pathmode's MIT license, as `package.json` already said. It had been replaced by the Model Context Protocol project's own license text. Licenses of the bundled dependencies ship in `dist/licenses.txt`.
+
+## 1.46.1 (2026-12-23)
+
+Security fixes for working in a repository somebody else controls. Reconnect MCP clients after updating.
+
+- Security: Pathmode never writes under `.git`, and no longer writes through a symbolic link to a different file. Before, a link committed to a repository could make an ordinary save replace a Git hook. A `CLAUDE.md` linked to `AGENTS.md` still works.
+- Security: folder names in suggested commands are quoted, so a name such as `$(command)` can't run when the command is pasted into a shell.
+- Security: frontmatter text and confirmations that the workspace record doesn't hold count as unreviewed, so the file no longer reads as matching the authorized revision. `pull` rewrites the frontmatter and brings the workspace's confirmations, replacing any the workspace doesn't hold.
+- Security: a connected `intent.md` is checked against the workspace even when its `specVersion` was removed or the requested ID differs in letter case. `pull --discard-local` repairs such a file.
+- Security: a crafted `intent.md` with nested YAML aliases or very long lines no longer hangs the server. Files over 512 KB are refused.
+- `intent_save` no longer replaces an existing file it can't read. It says why, and `overwrite: true` replaces it.
+- Security: `--request-file` refuses a file reached through a folder linked out of the repository.
+- Files are replaced whole, so an interrupted write no longer truncates them, and the path is checked again right before the write.
+- Advisory constitution rules are guidance everywhere. The outcome rubric leaves them out, verification and pre-merge results label them advisory, and `get_constitution` says which levels are mandatory. Needs an updated Pathmode server for the labels.
+- An outcome with a spelled-out amount and a unit, such as "three days", counts as measurable, in English and Finnish. A bare count such as "two teams" still doesn't.
+- The answer to a point a brief called undecided is a decision, not a success measure, so it no longer counts in the outcomes check when the spec has two other outcomes.
+
+## 1.46.0 (2026-12-22)
+
+Send a question to someone else without the agent losing its place. Reconnect MCP clients after updating.
+
+- The keyless instructions name the whole command for sending an open choice to a colleague, and the save reply opens with that offer. Some agents read only the start of a long reply, so they never saw it.
+- The agent is told that the colleague can answer without signing in, and to send the question before recording the developer's own answers, because adoption refuses locally answered choices.
+- After a browser approval, `adopt` points to that browser tab, which shows the question, creates a link the colleague can answer without signing in, and gives the message to send. It does this with or without `--handoff`, and lists the question pages in case the tab was closed. It no longer prints messages with sign-in links there.
+- The guest link explanation says plainly that the printed links ask the colleague to sign in, and how to make one that doesn't.
+- `watch-review` prints `PATHMODE_GUEST_REPLY` when a guest has replied and no workspace member has used the reply, with the page to open. It never carries the guest's name or words, and nothing is applied. Needs a Pathmode server that reports guest replies; older servers behave as before.
+- After a guest's answer is applied, `apply-review` and `intent_save` print the result message for that guest, ready to send. Needs a Pathmode server that returns it.
+- `answer_product_choice` accepts `delegate`, for when the person leaves a choice to the agent. The recommendation is not accepted and nothing is added to the spec. The agent decides within what is already agreed, and asks again if its choice would change user-visible behavior, scope or a hard boundary.
+- A preflight verdict read from a repository file says it covers that intent only. For a request about a different change, it tells the agent to propose a new intent in `intent/<feature>/` and leave the existing file alone.
+- Preflight recognizes more outcomes as observable, such as a list being replaced or a person exporting a file.
+- Agents are told to suggest an observable change for when to revisit a decision, and never to invent thresholds or present the suggestion as the owner's.
+- Updated `hono`, `@hono/node-server`, `body-parser`, `fast-uri`, `ip-address` and `cross-spawn` to patched versions.
+- Setup output, help text, tool descriptions and exports call Cursor by its new name, Grok Build. Config paths, the `cursorrules` format and `.cursorrules` are unchanged.
+- `sync_context` replaces the warnings above the Pathmode section in `CLAUDE.md` and `AGENTS.md` instead of adding another copy on every run, and clears copies already there. A run where nothing changed now reports no drift when there are warnings too.
+
+## 1.45.0 (2026-11-22)
+
+Ask one colleague one product question, and apply their answer from the same session. Reconnect MCP clients after updating.
+
+- When the developer accepts a handoff, the agent gives one paste-ready message per open product choice: the question, the suggested answer, the alternative, and a link that opens on that question alone. This works in connected and keyless mode. Links to the whole proposal keep working.
+- In keyless mode, the save reply asks once per draft whether a colleague needs to decide its open choices. `adopt --handoff --request-file=<file>` connects only after the developer approves in the browser, attaches the original request word for word, and prints the review link and a keyless listener instead of asking for a restart.
+- New `apply-review` subcommand applies a reviewer's product-choice and decision answers to `intent.md` through their change requests, then pulls the file. It sends no local spec fields, so hosted details that Markdown cannot carry are kept. A request to change spec text is named and left open. After applying, it asks the developer to send the updated proposal, in the thread where they asked, to whoever approves it.
+- `watch-review --keyless` names `apply-review` when answers arrive. Restarts keep `--file`, so a repository whose root `intent.md` is a different intent keeps listening to the right one.
+- The handoff explains how to get a reply from someone without a Pathmode account, through a guest link created from the focused question, where the hosted feature is turned on. A guest answer is applied only after a workspace member chooses to use it. `apply-review` reports guest answers that are waiting and records both names, with the guest's marked as not verified.
+- Review and proposal links point at the Pathmode environment the session is connected to, not always pathmode.io.
+- Drafting guidance: behavior read from existing code belongs in `currentState`, and is a constraint only when the request or a recorded decision requires it. A change that reopens an existing rule becomes an open product choice. Agents are asked to go through each kind of caller a change reaches, signed-in roles and API keys by scope.
+
+## 1.44.0 (2026-11-14)
+
+Security fixes from the 2026-11-13 audit. Reconnect MCP clients after updating.
+
+- `intent.md` is only certified as matching the authorized revision when it holds nothing but that body. Text a reviewer never saw (an extra section, an HTML comment, prose under the title) now gives an `UNREVIEWED` Revision line and "Do not build", and `get_agent_prompt` in execute mode refuses. The line names the section and line number without repeating the text. Previously only the parsed fields were compared, so such text passed.
+- `pull --discard-local` now writes the workspace body only and says what it removed, author notes included. A plain `pull` still keeps author notes but reports them, and the review listener prints `PATHMODE_REVIEW_BLOCKED` rather than authorized while they remain.
+- `pull` and the review listener refuse a symbolic-link `intent.md`, or one whose real path leaves the repository, as `adopt` and `intent_save` already did.
+- Intent and change request ids are validated as UUIDs before any request, and the client refuses any request outside the Pathmode API path, so a crafted id in `intent.md` can no longer send the API key to another path. Tools given a non-UUID id now answer "Invalid intent id".
+- A retained previous `intent.md` is named from its id only when that id is a UUID; replies no longer repeat a non-UUID id or status from the file.
+- `@modelcontextprotocol/sdk` 1.32.2 and `zod` 4.6.7.
+
+## 1.43.3 (2026-10-20)
+
+- Connected agents are instructed to offer colleague review when a saved proposal has unresolved product choices, naming the reviewer when the operator has identified one. After acceptance, they attach the original request verbatim, provide the review link for the operator to share, and start the listener where supported. Automatic reviewer notifications are not included; sending answers still requires separate approval of the revised proposal.
+- Start a new proposal in an already-connected repository with `intent_save` using `localDraft: true`, `overwrite: true`, and a spec without an id. Before replacement, the previous file is retained byte for byte under `.pathmode/retired/`; its hosted record is untouched. The new draft inherits no authorization or sync metadata and needs its own browser adoption. Adoption reuses a valid existing credential for the same workspace and API origin.
+- Connected preflight uses the workspace's current lifecycle status when explaining that a shipped or verified intent's authorization does not cover a new change, even when the local file still says draft. Verification, measurements, and notes about the finished change continue to use that intent.
+- Reconnect MCP clients after updating. The Claude Code plugin's skill mirror and server pin also need syncing after the package release.
+
+## 1.43.0 (2026-10-13)
+
+- After a person approves, the background `watch-review` listener brings `intent.md` in the directory your agent runs in to the approved revision, so a fresh worktree no longer needs the file copied over by hand. If the file cannot be brought level (local edits in its spec fields, a failed read), the listener prints `PATHMODE_REVIEW_BLOCKED` with no instruction to build.
+- New `pull` subcommand brings a connected `intent.md` to the workspace body. It never overwrites local edits in spec fields and re-reads the file just before writing; `pull --discard-local` replaces them on purpose and names the fields it discarded.
+- In a connected repository, `check_intent_readiness` prints a `Revision:` line saying whether `intent.md` matches the authorized revision, and `get_agent_prompt` with `mode: "execute"` returns the bundle only when it does. Stale, pending, conflicting or unreadable states refuse and name the repair. When the version waits for a person's approval, the line names the listener to start instead of polling. Commands are named as this server was started, so a pinned or local build is not sent to `@latest`.
+- A connected save now ends with `intent.md` matching the settled workspace body, and says when the workspace kept or normalized something the save sent differently (for example a verification with no checks list keeps the stored checks).
+- Authorization follows the app's rule exactly: a repository intent needs the exact revision approved whatever its origin, and a pending intake review blocks.
+- Requests name the client (`X-Pathmode-Client`), and the execute call states the revision it checked locally; the server refuses execution context for an unauthorized revision or one that changed after the check, and those refusals read as "do not implement".
+- Reconnect MCP clients after updating.
+
+## 1.42.0 (2026-10-12)
+
+- New `get_review_feedback` and `respond_review_feedback` tools, and feedback in connected `get_intent` for repository agent proposals. A reviewer's general change requests are kept verbatim in a durable ledger; they block approval and survive proposal saves. The agent revises the proposal through the existing body tools, then explains the change with `respond_review_feedback`. Only the reviewer closes a request, and closing never authorizes implementation. Product-choice answers continue through the existing human change-request contract, including reviewer-written alternatives. Reconnect MCP clients after updating.
+- `get_review_feedback` returns each request's `thread`: earlier responses and the reviewer's follow-ups, oldest first. When the newest entry is a reviewer follow-up and `response` is empty, that follow-up is what remains unaddressed; a reviewer disputing an out-of-scope reading has not accepted the boundary. The thread stays empty until the follow-up migration is applied on the server.
+- Document `choice:<id>` and `briefClaim:<id>` targets on `record_implementation_finding`. These explicit references let the proposal review show a finding with the product choice it concerns. Existing findings and prose/body-claim targets are not relinked automatically; unknown targets remain separate review items.
+
+Released by founder decision before the PM comparison read that `docs/REVIEWER_PAGE_ROLLOUT.md` names; that read is still open.

@@ -5,16 +5,10 @@ preflight: six calibrated checks, keyless, no model call.
 
 This repository dogfoods the same workflow: [read its intent.md](intent.md).
 
-**This repository is the issue tracker for the package, not its source.** The server is developed in
-Pathmode's private monorepo and published to npm from there. This repo previously held a hand-copied
-snapshot of the source, which drifted several versions behind the published package. It no longer
-carries that copy, so there is nothing here to read out of date.
-
-To read the code, unpack the published tarball:
-
-```bash
-npm pack @pathmode/mcp-server && tar -xzf pathmode-mcp-server-*.tgz
-```
+This is the source of the server, in [`packages/mcp-server`](packages/mcp-server), and of the
+[`pathmode` CLI](packages/cli). It is copied from the commit each release was published from. To run
+it or suggest a change, see [CONTRIBUTING.md](CONTRIBUTING.md). The hosted Pathmode app is not open
+source.
 
 ## Install
 

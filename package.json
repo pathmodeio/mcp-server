@@ -1,0 +1,26 @@
+{
+  "name": "pathmode-source",
+  "private": true,
+  "description": "Development harness for @pathmode/mcp-server and @pathmode/cli. The packages are published from packages/; this file is not.",
+  "type": "commonjs",
+  "scripts": {
+    "setup": "npm ci && npm ci --prefix packages/mcp-server && npm ci --prefix packages/cli",
+    "typecheck": "tsc -p packages/mcp-server/tsconfig.json --noEmit",
+    "build": "npm run build --prefix packages/mcp-server && npm run build --prefix packages/cli",
+    "test": "vitest run",
+    "smoke": "node scripts/smoke-keyless-mcp.mjs && node scripts/smoke-agent-connect.mjs && node scripts/smoke-revision-sync.mjs && node scripts/smoke-cli.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^25.1.0",
+    "gray-matter": "^4.0.3",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "undici": "6.29.2",
+    "vitest": "^4.1.12",
+    "zod": "^4.5.4"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
+}

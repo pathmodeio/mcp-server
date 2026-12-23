@@ -1,0 +1,46 @@
+{
+  "name": "@pathmode/cli",
+  "version": "2.8.1",
+  "publishConfig": {
+    "access": "public"
+  },
+  "description": "Find the product decisions a request leaves open before your coding agent builds: a deterministic, keyless preflight for intent.md and OpenSpec changes",
+  "main": "dist/index.js",
+  "bin": {
+    "pathmode": "dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "build": "ncc build src/index.ts -o dist --license licenses.txt && cp src/schema.json dist/",
+    "prepublishOnly": "npm run build"
+  },
+  "keywords": [
+    "pathmode",
+    "intentspec",
+    "intent-engineering",
+    "ai-agents",
+    "spec-driven-development",
+    "cli"
+  ],
+  "author": "Pathmode",
+  "license": "MIT",
+  "type": "commonjs",
+  "homepage": "https://pathmode.io",
+  "devDependencies": {
+    "@types/fs-extra": "^11.0.4",
+    "@types/node": "^25.1.0",
+    "@vercel/ncc": "^0.38.4",
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1",
+    "chalk": "^5.6.2",
+    "commander": "^14.0.3",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "gray-matter": "^4.0.3"
+  }
+}

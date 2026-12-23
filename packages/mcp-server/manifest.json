@@ -1,0 +1,66 @@
+{
+  "manifest_version": "0.3",
+  "name": "pathmode",
+  "display_name": "Pathmode",
+  "version": "1.46.2",
+  "description": "Deterministic preflight for the intent you hand to a coding agent: six calibrated gates, the exact blockers named, no model call, no key needed.",
+  "long_description": "Pathmode MCP Server runs a deterministic preflight before your coding agent builds: check_intent_readiness scores an intent spec against six calibrated gates (title, objective, outcomes, constraints, edge cases, verification) and names the exact blockers, with no model call and no account. Keyless local mode works out of the box; specs live in intent.md in your repo, plain markdown you own, and skills for drafting, pressure-testing, and handing off intent ride along. Connect a Pathmode workspace with an API key to sync intent and evidence across a team, analyze dependency graphs, and verify pull requests against the outcomes you agreed to.",
+  "author": {
+    "name": "Pathmode",
+    "url": "https://pathmode.io"
+  },
+  "homepage": "https://pathmode.io",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/pathmodeio/mcp-server"
+  },
+  "documentation": "https://pathmode.io/playbook",
+  "support": "https://github.com/pathmodeio/mcp-server/issues",
+  "license": "MIT",
+  "icon": "icon.png",
+  "keywords": [
+    "pathmode",
+    "intent-engineering",
+    "product-development",
+    "dependency-graph",
+    "ai-agents",
+    "strategic-planning"
+  ],
+  "privacy_policies": [
+    "https://pathmode.io/privacy"
+  ],
+  "server": {
+    "type": "node",
+    "entry_point": "dist/index.js",
+    "mcp_config": {
+      "command": "npx",
+      "args": [
+        "@pathmode/mcp-server"
+      ],
+      "env": {
+        "PATHMODE_API_KEY": "${user_config.api_key}"
+      }
+    }
+  },
+  "user_config": {
+    "api_key": {
+      "type": "string",
+      "title": "Pathmode API Key",
+      "description": "Optional. Leave empty to work locally. When your intent.md is ready for team review, ask your agent to run npx @pathmode/mcp-server@latest adopt from its repository and approve in the browser. For workspace API access without a local intent, you can supply an existing pm_live_ key.",
+      "sensitive": true,
+      "required": false
+    }
+  },
+  "compatibility": {
+    "platforms": [
+      "darwin",
+      "win32",
+      "linux"
+    ],
+    "runtimes": {
+      "node": ">=18.0.0"
+    }
+  },
+  "tools_generated": true,
+  "prompts_generated": true
+}

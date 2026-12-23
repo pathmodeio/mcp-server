@@ -1,0 +1,70 @@
+{
+  "name": "@pathmode/mcp-server",
+  "version": "1.46.2",
+  "publishConfig": {
+    "access": "public"
+  },
+  "mcpName": "io.github.pathmodeio/mcp-server",
+  "description": "Deterministic intent preflight before your agent builds: six calibrated gates, keyless, no model call. Draft and sharpen specs in conversation, or connect a Pathmode workspace to sync intent and evidence across a team.",
+  "main": "dist/index.js",
+  "bin": {
+    "pathmode-mcp": "dist/index.js"
+  },
+  "files": [
+    "dist/",
+    "manifest.json",
+    "icon.svg",
+    "icon.png",
+    "README.md",
+    "skills/"
+  ],
+  "scripts": {
+    "build": "rm -rf dist && ncc build src/index.ts -o dist --license licenses.txt",
+    "typecheck": "tsc --noEmit",
+    "dev": "ts-node src/index.ts",
+    "prepublishOnly": "npm run build"
+  },
+  "keywords": [
+    "pathmode",
+    "mcp",
+    "model-context-protocol",
+    "claude-code",
+    "claude-code-skills",
+    "agent-skills",
+    "cursor",
+    "grok-build",
+    "windsurf",
+    "intent-engineering",
+    "ai-agents",
+    "product-development",
+    "dependency-graph",
+    "strategic-planning"
+  ],
+  "author": "Pathmode",
+  "license": "MIT",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "homepage": "https://pathmode.io",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "gray-matter": "^4.0.3",
+    "zod": "^4.5.4"
+  },
+  "overrides": {
+    "@hono/node-server": "^1.19.18",
+    "body-parser": "^2.4.0",
+    "cross-spawn": "^7.1.1",
+    "fast-uri": "^3.1.9",
+    "hono": "^4.13.16",
+    "ip-address": "^10.7.4",
+    "js-yaml": "^3.15.2"
+  },
+  "devDependencies": {
+    "@types/node": "^25.1.0",
+    "@vercel/ncc": "^0.38.4",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.9.3"
+  }
+}
