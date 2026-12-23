@@ -58,6 +58,51 @@ describe('watch-review', () => {
         expect(h.sleeps).toEqual([10_000, 10_000]);
     });
 
+    describe('a reviewer’s written request', () => {
+        const C1 = 'a'.repeat(16), C2 = 'b'.repeat(16);
+        const waiting = (cursor: unknown, count: unknown = 1, extra = {}) => json({ outcome: 'waiting', feedback: { count, cursor }, ...extra });
+
+        it('wakes a connected agent with the tools to use, and forbids closing or building', async () => {
+            const result = await run(harness([started(), waiting(C1)]));
+            expect(result.kind).toBe('feedback');
+            expect(result.line).toMatch(/^PATHMODE_REVIEW_FEEDBACK: the reviewer has 1 written request on this proposal that you have not answered\. Tell the person, then run get_review_feedback/);
+            expect(result.line).toContain('respond_review_feedback');
+            expect(result.line).toContain('Do not close a request, change an answered product choice or implement anything');
+            expect(result.line).toContain(`watch-review --after-feedback=${C1}" in the background.`);
+        });
+
+        it('gives a keyless session a command for every step, and keeps its listener keyless', async () => {
+            const result = await watchReview({ config, intentId: INTENT_ID, runMs: 1_800_000, applyCommand: 'pathmode-mcp apply-review --file=intent.md', callTool: tool => `pathmode-mcp call ${tool} --file=intent.md`, command: 'pathmode-mcp watch-review --file=intent.md --keyless' },
+                harness([started(), waiting(C1, 2)]).deps);
+            expect(result.line).toContain('the reviewer has 2 written requests');
+            expect(result.line).toContain('no restart is needed');
+            for (const tool of ['get_review_feedback', 'intent_save', 'respond_review_feedback']) expect(result.line).toContain(`"pathmode-mcp call ${tool} --file=intent.md`);
+            expect(result.line).toContain("Do not use this session's own intent_save");
+            expect(result.line).toContain('Do not close a request, change an answered product choice or implement anything');
+            expect(result.line).toContain(`"pathmode-mcp watch-review --file=intent.md --keyless --after-feedback=${C1}"`);
+            expect(result.line).not.toMatch(/restart the coding tool/);
+        });
+
+        it('reports the same requests once, and keeps a guest’s place when it reports new ones', async () => {
+            const h = harness([started(), waiting(C1), waiting(C2)]);
+            const result = await watchReview({ config, intentId: INTENT_ID, runMs: 1_800_000, afterFeedback: C1, command: `pathmode-mcp watch-review --after-guest-reply=2026-12-21T10:00:00Z --after-feedback=${C1}` }, h.deps);
+            expect(h.sleeps).toEqual([10_000]);
+            expect(result.line).toContain(`"pathmode-mcp watch-review --after-guest-reply=2026-12-21T10:00:00Z --after-feedback=${C2}"`);
+        });
+
+        it('ignores a malformed note, and a server that sends none', async () => {
+            const h = harness([started(), waiting('x"; echo'), waiting(C1, 0), waiting(C1, '1'), json({ outcome: 'waiting' }), json({ outcome: 'work', requestIds: ['r1'] })]);
+            expect((await run(h)).kind).toBe('ready');
+        });
+
+        it('keeps the place through every command the agent is told to run next', () => {
+            const argv = ['node', '/usr/local/bin/pathmode-mcp', 'watch-review', '--file=intent.md', '--keyless', `--after-feedback=${C1}`];
+            expect(listenCommand(argv)).toBe(`pathmode-mcp watch-review --file=intent.md --keyless --after-feedback=${C1}`);
+            expect(applyReviewCommand(argv)).toBe(`pathmode-mcp apply-review --file=intent.md --after-feedback=${C1}`);
+            expect(() => listenCommand([...argv.slice(0, 5), '--after-feedback=x"; echo'])).toThrow(/PATHMODE_REVIEW_FEEDBACK/);
+        });
+    });
+
     describe('a guest reply no member has used', () => {
         const T1 = '2026-12-21T10:00:00.123456+00:00', T2 = '2026-12-21T11:00:00+00:00';
         const waiting = (latest: unknown, questionIds: unknown = ['access']) => json({ outcome: 'waiting', guestReplies: { questionIds, latest } });
@@ -459,7 +504,7 @@ describe('runWatchReview: which intent', () => {
 
 describe('watch-review from a keyless session (--keyless)', () => {
     const apply = 'pathmode-mcp apply-review --file=intent/a/intent.md';
-    const keyless = (h: ReturnType<typeof harness>) => watchReview({ config, intentId: INTENT_ID, runMs: 1_800_000, applyCommand: apply, command: 'pathmode-mcp watch-review --file=intent/a/intent.md --keyless' }, h.deps);
+    const keyless = (h: ReturnType<typeof harness>) => watchReview({ config, intentId: INTENT_ID, runMs: 1_800_000, applyCommand: apply, callTool: tool => `pathmode-mcp call ${tool} --file=intent/a/intent.md`, command: 'pathmode-mcp watch-review --file=intent/a/intent.md --keyless' }, h.deps);
 
     it('names apply-review for answers instead of tools the session does not have', async () => {
         const result = await keyless(harness([started(), json({ outcome: 'work', requestIds: ['r1'] })]));
@@ -469,17 +514,26 @@ describe('watch-review from a keyless session (--keyless)', () => {
         expect(result.line).toContain('watch-review --file=intent/a/intent.md --keyless" in the background again');
     });
 
-    it('never starts a build from a keyless session, even when the request asked to implement', async () => {
-        const result = await keyless(harness([started(), json({ outcome: 'authorized', repoBodyRevision: 'abc12345', build: true })]));
+    it.each([true, false])('runs the execution check from the shell before any build (build declared: %s)', async build => {
+        const result = await keyless(harness([started(), json({ outcome: 'authorized', repoBodyRevision: 'abc12345', build })]));
         expect(result.kind).toBe('authorized');
-        expect(result.line).toMatch(/Do not implement anything yet/);
-        expect(result.line).toMatch(/restart the coding tool/);
-        expect(result.line).not.toMatch(/implement only the authorized scope without asking again/);
+        expect(result.line).toContain('call get_agent_prompt --file=intent/a/intent.md mode=execute"');
+        expect(result.line).toContain('If it refuses, for example 422 "not ready for agent execution", do not implement anything');
+        expect(result.line).not.toMatch(/restart the coding tool/);
+        if (build) expect(result.line).toContain('call verify_implementation --file=intent/a/intent.md"');
+        else expect(result.line).toContain('ask before you start implementing');
     });
 
-    it('sends a rejection through a restart too', async () => {
+    it('still refuses a build the server says is not ready', async () => {
+        const result = await keyless(harness([started(), json({ outcome: 'authorized', repoBodyRevision: 'abc12345', build: true, buildBlockers: ['No outcome.'] })]));
+        expect(result.line).toContain('do not implement it');
+        expect(result.line).not.toContain('mode=execute');
+    });
+
+    it('reads a rejection from the shell too', async () => {
         const result = await keyless(harness([started(), json({ outcome: 'rejected', repoBodyRevision: 'abc12345' })]));
-        expect(result.line).toMatch(/^PATHMODE_REVIEW_REJECTED: .*restart the coding tool/);
+        expect(result.line).toMatch(/^PATHMODE_REVIEW_REJECTED: .*call get_agent_prompt --file=intent\/a\/intent\.md mode=draft"/);
+        expect(result.line).not.toMatch(/restart the coding tool/);
     });
 });
 

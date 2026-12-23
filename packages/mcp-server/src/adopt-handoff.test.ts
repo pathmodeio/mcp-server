@@ -140,6 +140,7 @@ describe('adopt --handoff', () => {
             expect(printed).toContain('select Create link for a teammate');
             expect(printed).toContain('- When does access end? https://pathmode.io/intent/hosted-intent?question=access');
             expect(attach).not.toHaveBeenCalled();
+            expect(printed).toContain(`call attach_original_request --file=${name} --input=<JSON file>"`);
         } finally { fs.rmSync(intentPath, { force: true }); }
     });
 

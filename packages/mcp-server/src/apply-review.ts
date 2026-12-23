@@ -4,7 +4,8 @@ import { adoptTarget } from './adopt';
 import { readIntentFile, readIntentMeta } from './local-reader';
 import { guestResultLines, pushSpec, type PushSpecInput } from './push-spec';
 import { pullIntentFile, type PullResult } from './revision-sync';
-import { APPLY_REVIEW_COMMAND, cliCommand, listenCommand } from './watch-review';
+import { callCommand } from './cli-command';
+import { APPLY_REVIEW_COMMAND, cliCommand, keylessSaveSteps, listenCommand, listenCursors } from './watch-review';
 
 /**
  * `apply-review`: apply a colleague's review answers to a connected intent.md from a coding session
@@ -18,7 +19,8 @@ import { APPLY_REVIEW_COMMAND, cliCommand, listenCommand } from './watch-review'
  * Only requests the server applies from the request itself are applied here: product-choice
  * answers and decision-log edits. Those carry the reviewer's judgment exactly; the agent adds
  * nothing. A request that asks for spec text to change needs the agent's own edit and the
- * connected save, so it is named and left open, never guessed at.
+ * connected save, so it is named and left open with the `call` commands that make it (call-tool.ts),
+ * never guessed at.
  */
 
 export function isApplyReviewCommand(argv = process.argv): boolean {
@@ -44,10 +46,13 @@ export async function applyReview(options: {
     label: string;
     listen: string;
     pullCommand: string;
+    /** A connected tool, named as the shell command this session can run. */
+    call?: (tool: string) => string;
 }, deps: { push?: typeof pushSpec; pull?: typeof pullIntentFile } = {}): Promise<ApplyResult> {
     const push = deps.push ?? pushSpec;
     const pull = deps.pull ?? pullIntentFile;
     const { client, file, label, listen } = options;
+    const call = options.call ?? (tool => callCommand(tool));
     const attribution: string[] = [];
     let waiting = '';
     const failed = (applied: string[], why: string): ApplyResult => ({
@@ -127,8 +132,10 @@ export async function applyReview(options: {
     return {
         kind: 'partial', applied, left,
         line: `PATHMODE_APPLY_PARTIAL: ${done}${guest}${left.length} ${left.length === 1 ? 'request asks' : 'requests ask'} for the spec text to change: ${named}. `
-            + 'This session started without a Pathmode key, so it cannot save that edit to the workspace. Tell the person, and ask them to restart the coding tool so it loads the connected Pathmode tools; '
-            + `then apply or reject each request. Until then, run "${listen}" in the background again to keep listening.`,
+            + `Tell the person, then read each one with "${call('list_intent_change_requests')}". `
+            + `To apply one, ${keylessSaveSteps(call)} Add its exact changeRequestId and baseRepoBodyRevision beside spec, and change only what it asks for. `
+            + `To turn one down, run "${call('reject_intent_change_request')}" with requestId=<id> and a concrete reason=<why>. `
+            + `No restart is needed. Then run "${listen}" in the background again.`,
     };
 }
 
@@ -139,11 +146,12 @@ export async function runApplyReview(argv = process.argv, cwd = process.cwd(), l
         return { kind: 'failed', applied: [], left: [], line: 'PATHMODE_APPLY_FAILED: No Pathmode key is configured for this repository. Run adopt first.' };
     }
     const file = adoptTarget(argv, cwd);
-    const listenArgv = [...argv.slice(0, 2), 'watch-review', ...argv.filter(arg => arg.startsWith('--file=') || arg.startsWith('--after-guest-reply=')), '--keyless'];
+    const listenArgv = [...argv.slice(0, 2), 'watch-review', ...argv.filter(arg => arg.startsWith('--file=')), ...listenCursors(argv), '--keyless'];
     return applyReview({
         client: new PathmodeClient(config) as unknown as ApplyClient,
         file, root: cwd, label: path.relative(cwd, file) || file,
         listen: listenCommand(listenArgv),
         pullCommand: cliCommand('pull', argv),
+        call: tool => callCommand(tool, argv),
     });
 }

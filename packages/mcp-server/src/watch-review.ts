@@ -4,7 +4,7 @@ import { adoptTarget } from './adopt';
 import { readIntentMeta } from './local-reader';
 import { isBuildable, notBuildableReason, pullIntentFile, short as shortRevision, type PullResult } from './revision-sync';
 import { clientHeaders } from './client-identity';
-import { cliCommand, shellArg } from './cli-command';
+import { callCommand, cliCommand, shellArg } from './cli-command';
 
 export { cliCommand };
 
@@ -65,6 +65,8 @@ export type WatchResult =
     | { kind: 'blocked'; line: string }
     /** A guest replied and no member has used the reply. Nothing to apply yet. */
     | { kind: 'guest'; line: string }
+    /** The reviewer asked for a change in their own words. Read and answered through the connected tools. */
+    | { kind: 'feedback'; line: string }
     | { kind: 'authorized' | 'rejected' | 'waiting' | 'stopped' | 'declared'; line: string };
 
 interface WatchDeps {
@@ -79,7 +81,8 @@ const short = (revision: unknown) => typeof revision === 'string' && revision ? 
  * `--keyless`: the listener was started from a coding session that launched without a Pathmode key
  * (the open-choice handoff, intent/local-handoff/intent.md). That session has no connected tools,
  * so get_agent_prompt and a connected intent_save do not exist there: its lines name the
- * apply-review command instead, and send any build through a restart that loads those tools.
+ * apply-review command, and the `call` command that runs a connected tool from the shell
+ * (call-tool.ts), so a first review never waits for the coding tool to restart.
  */
 export function isKeylessListen(argv = process.argv): boolean {
     return argv.includes('--keyless');
@@ -92,11 +95,62 @@ export function isKeylessListen(argv = process.argv): boolean {
  */
 export function listenCommand(argv = process.argv): string {
     const file = argv.find(arg => arg.startsWith('--file='));
-    const after = guestReplyCursor(argv);
-    return [restartCommand(argv), ...(file ? [shellArg(file)] : []), ...(isKeylessListen(argv) ? ['--keyless'] : []), ...(after ? [`${GUEST_CURSOR}${after}`] : [])].join(' ');
+    return [restartCommand(argv), ...(file ? [shellArg(file)] : []), ...(isKeylessListen(argv) ? ['--keyless'] : []), ...listenCursors(argv)].join(' ');
 }
 
 const GUEST_CURSOR = '--after-guest-reply=';
+const FEEDBACK_CURSOR = '--after-feedback=';
+const FEEDBACK_CURSOR_RE = /^[0-9a-f]{16}$/;
+
+/** A connected tool, named as the shell command a keyless session can run. */
+type CallName = (tool: string) => string;
+
+/** How a keyless session changes the workspace body. Ends the sentence it is put in. */
+export function keylessSaveSteps(call: CallName): string {
+    return `run "${call('intent_save')} --input=<JSON file>" with {"spec": {...}}: title, objective and outcomes in full, plus every other section you change, also in full. Sections you leave out are kept. `
+        + 'Write the JSON to a temporary file outside the repository, or pass it on standard input with --input=-. Do not use this session\'s own intent_save or edit intent.md by hand: both change only the file.';
+}
+
+/** What this listener was already told about, checked and ready to carry to the next command. */
+export function listenCursors(argv = process.argv): string[] {
+    const guest = guestReplyCursor(argv), feedback = feedbackCursor(argv);
+    return [...(guest ? [`${GUEST_CURSOR}${guest}`] : []), ...(feedback ? [`${FEEDBACK_CURSOR}${feedback}`] : [])];
+}
+
+/**
+ * The reviewer's written requests the agent has already been told about, named by the server. They
+ * stay waiting until the agent responds, so without this a restart would report them at once.
+ */
+export function feedbackCursor(argv = process.argv): string | undefined {
+    const raw = argv.find(arg => arg.startsWith(FEEDBACK_CURSOR))?.slice(FEEDBACK_CURSOR.length);
+    if (raw === undefined) return undefined;
+    if (!FEEDBACK_CURSOR_RE.test(raw)) throw new Error('--after-feedback must be the value a PATHMODE_REVIEW_FEEDBACK line printed.');
+    return raw;
+}
+
+/** The server's note of written requests the agent has not answered, or null when none is new. */
+function newFeedback(value: unknown, after?: string): { count: number; cursor: string } | null {
+    const { count, cursor } = (value ?? {}) as { count?: unknown; cursor?: unknown };
+    if (typeof count !== 'number' || !Number.isInteger(count) || count < 1) return null;
+    if (typeof cursor !== 'string' || !FEEDBACK_CURSOR_RE.test(cursor) || cursor === after) return null;
+    return { count, cursor };
+}
+
+/**
+ * The reviewer used "Correct this" or asked for a change. The words are read through
+ * get_review_feedback, not printed here. A keyless session runs the same tools as `call` commands.
+ */
+function feedbackLine(count: number, command: string, call?: CallName): string {
+    const written = `PATHMODE_REVIEW_FEEDBACK: the reviewer has ${count} written ${count === 1 ? 'request' : 'requests'} on this proposal that you have not answered. `;
+    const limits = 'Do not close a request, change an answered product choice or implement anything: the reviewer closes each request and approves the revision. '
+        + `Then run "${command}" in the background.`;
+    if (!call) {
+        return `${written}Tell the person, then run get_review_feedback for this intent and read the exact words. Revise the proposal with intent_save where they call for it, and answer each request with respond_review_feedback. ${limits}`;
+    }
+    return `${written}Tell the person, then answer from this session; no restart is needed. Run "${call('get_review_feedback')}" and read the exact words. `
+        + `Where they call for a change, ${keylessSaveSteps(call)} `
+        + `Then answer each request: run "${call('respond_review_feedback')} --input=<JSON file>" with {"feedbackId": "...", "response": "..."}. ${limits}`;
+}
 
 /**
  * The newest guest reply the agent has already been told about, as the server stamped it. A reply
@@ -138,15 +192,16 @@ export const APPLY_REVIEW_COMMAND = 'apply-review';
 /** apply-review for this run's intent file, named the way this process was started. */
 export function applyReviewCommand(argv = process.argv): string {
     const file = argv.find(arg => arg.startsWith('--file='));
-    // Carried through so the listener that apply-review names does not report an old reply again.
-    const after = guestReplyCursor(argv);
-    return [cliCommand(APPLY_REVIEW_COMMAND, argv), ...(file ? [shellArg(file)] : []), ...(after ? [`${GUEST_CURSOR}${after}`] : [])].join(' ');
+    // Carried through so the listener that apply-review names does not report old news again.
+    return [cliCommand(APPLY_REVIEW_COMMAND, argv), ...(file ? [shellArg(file)] : []), ...listenCursors(argv)].join(' ');
 }
 
-function line(kind: Exclude<WatchResult['kind'], 'blocked' | 'guest'>, data: { requestIds?: string[]; revision?: unknown; runMs?: number; build?: boolean; buildBlockers?: string[]; synced?: boolean }, command: string, applyCommand?: string): string {
+function line(kind: Exclude<WatchResult['kind'], 'blocked' | 'guest' | 'feedback'>, data: { requestIds?: string[]; revision?: unknown; runMs?: number; build?: boolean; buildBlockers?: string[]; synced?: boolean }, command: string, keyless?: { apply: string; call: CallName }): string {
     const restart = `"${command}"`;
-    // A session started keyless cannot run the execution check; only a restart loads it.
-    const reload = 'This session started without a Pathmode key, so it does not have the connected Pathmode tools. Ask the person to restart the coding tool so it loads them';
+    // A session started keyless runs the execution check, and every other connected tool, as a command.
+    const execute = keyless ? `"${keyless.call('get_agent_prompt')} mode=execute"` : 'get_agent_prompt for this intent with mode "execute"';
+    const reason = keyless ? `"${keyless.call('get_agent_prompt')} mode=draft"` : 'get_agent_prompt';
+    const verify = keyless ? `"${keyless.call('verify_implementation')}"` : 'verify_implementation';
     if (kind === 'declared') {
         // Run 4 (2026-10-09): told to hold off, the agent stopped its listener first, and the
         // authorization that came next never reached it. A declaration changes building, not listening.
@@ -161,9 +216,9 @@ function line(kind: Exclude<WatchResult['kind'], 'blocked' | 'guest'>, data: { r
     switch (kind) {
         case 'ready': {
             const count = data.requestIds?.length ?? 0;
-            if (applyCommand) {
+            if (keyless) {
                 return `PATHMODE_REVIEW_READY: ${count} change ${count === 1 ? 'request' : 'requests'} from review to apply (${(data.requestIds || []).join(', ')}). `
-                    + `Run "${applyCommand}" now and follow the line it prints. Do not answer these choices yourself and do not edit intent.md by hand. `
+                    + `Run "${keyless.apply}" now and follow the line it prints. Do not answer these choices yourself and do not edit intent.md by hand. `
                     + `Then run ${restart} in the background again.`;
             }
             return `PATHMODE_REVIEW_READY: ${count} change ${count === 1 ? 'request' : 'requests'} from review to apply (${(data.requestIds || []).join(', ')}). `
@@ -176,25 +231,19 @@ function line(kind: Exclude<WatchResult['kind'], 'blocked' | 'guest'>, data: { r
             // last decision. Without that declaration the agent still asks first. Either way the
             // build goes through the execution checks, and the server says up front when they fail.
             const now = data.synced ? ' and intent.md in this repository now matches it' : '';
-            if (applyCommand && !data.buildBlockers?.length) {
-                return `PATHMODE_REVIEW_AUTHORIZED: revision ${short(data.revision)} is authorized${now}. Do not implement anything yet. Tell the person. `
-                    + `${reload}; after the restart, run get_agent_prompt for this intent with mode "execute" before implementing anything. ${checks}`;
-            }
             if (data.buildBlockers?.length) {
                 return `PATHMODE_REVIEW_AUTHORIZED: revision ${short(data.revision)} is authorized${now}, and the person's request asked you to implement it, but it does not pass the execution checks, so do not implement it. `
                     + `Blocking: ${data.buildBlockers.map(blocker => blocker.replace(/\.\s*$/, '')).join('; ')}. Tell the person what blocks the build, and stop. Authorizing the revision does not accept these blockers.`;
             }
             return data.build
                 ? `PATHMODE_REVIEW_AUTHORIZED: revision ${short(data.revision)} is authorized${now}, and the person's request asked you to implement it. `
-                    + 'Run get_agent_prompt for this intent with mode "execute" now. If it returns the prompt, tell the person you are starting, implement only the authorized scope without asking again, '
-                    + `and check the result with verify_implementation. ${checks}`
+                    + `Run ${execute} now. If it returns the prompt, tell the person you are starting, implement only the authorized scope without asking again, `
+                    + `and check the result with ${verify}. ${checks}`
                 : `PATHMODE_REVIEW_AUTHORIZED: revision ${short(data.revision)} is authorized for implementation${now}. Tell the person, and ask before you start implementing. `
-                    + `When they say go, run get_agent_prompt for this intent with mode "execute" first. ${checks}`;
+                    + `When they say go, run ${execute} first. ${checks}`;
         case 'rejected':
-            if (applyCommand) {
-                return `PATHMODE_REVIEW_REJECTED: the reviewer rejected revision ${short(data.revision)}. Tell the person. ${reload}; then run get_agent_prompt to read why, revise the proposal, and hand it back for review.`;
-            }
-            return `PATHMODE_REVIEW_REJECTED: the reviewer rejected revision ${short(data.revision)}. Run get_agent_prompt to read why, revise the proposal, and hand it back for review.`;
+            return `PATHMODE_REVIEW_REJECTED: the reviewer rejected revision ${short(data.revision)}. Run ${reason} to read why, revise the proposal, and hand it back for review.`
+                + (keyless ? ` To revise it, ${keylessSaveSteps(keyless.call)}` : '');
         case 'waiting':
             return `PATHMODE_REVIEW_WAITING: no new answers in ${Math.round((data.runMs ?? 0) / 60_000)} min. Run ${restart} in the background again to keep listening.`;
         case 'stopped':
@@ -219,7 +268,7 @@ function afterAuthorization(
     data: { revision?: unknown; build: boolean; buildBlockers: string[] },
     command: string,
     pullCommand: string,
-    applyCommand?: string,
+    keyless?: { apply: string; call: CallName },
 ): WatchResult {
     if (pulled.kind === 'updated' || pulled.kind === 'unchanged') {
         const hosted = pulled.hosted;
@@ -234,7 +283,7 @@ function afterAuthorization(
             };
         }
         if (isBuildable(hosted)) {
-            return { kind: 'authorized', line: line('authorized', { ...data, revision: hosted.repoBodyRevision ?? data.revision, synced: true }, command, applyCommand) };
+            return { kind: 'authorized', line: line('authorized', { ...data, revision: hosted.repoBodyRevision ?? data.revision, synced: true }, command, keyless) };
         }
         // Same body, still not buildable: the authorization rule says no for another reason (an
         // intake review pending, for one). Saying "the proposal changed" would be false.
@@ -295,10 +344,15 @@ export async function watchReview(options: {
     pullCommand?: string;
     /** Set for a keyless session (`--keyless`): the apply-review command its lines name. */
     applyCommand?: string;
+    /** The same session's way to run a connected tool. */
+    callTool?: CallName;
     /** The newest guest reply already reported (guestReplyCursor). */
     afterGuestReply?: string;
+    /** The written requests already reported (feedbackCursor). */
+    afterFeedback?: string;
 }, deps: WatchDeps = {}): Promise<WatchResult> {
     const command = options.command ?? NPX_COMMAND;
+    const keyless = options.applyCommand ? { apply: options.applyCommand, call: options.callTool ?? ((tool: string) => callCommand(tool)) } : undefined;
     const doFetch = deps.fetch ?? fetch;
     const sleep = deps.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
     const now = deps.now ?? Date.now;
@@ -341,24 +395,29 @@ export async function watchReview(options: {
                     const { outcome, requestIds, repoBodyRevision, endReason, build, buildBlockers } = polled.body;
                     if (outcome === 'work' && Array.isArray(requestIds)) {
                         const ids = requestIds.filter((id): id is string => typeof id === 'string');
-                        return { kind: 'ready', requestIds: ids, line: line('ready', { requestIds: ids }, command, options.applyCommand) };
+                        return { kind: 'ready', requestIds: ids, line: line('ready', { requestIds: ids }, command, keyless) };
                     }
                     if (outcome === 'authorized' || (outcome === 'ended' && endReason === 'authorized')) {
                         const blockers = Array.isArray(buildBlockers) ? buildBlockers.filter((item): item is string => typeof item === 'string' && item.length > 0) : [];
                         const data = { revision: repoBodyRevision, build: build === true, buildBlockers: blockers };
-                        if (!options.pull) return { kind: 'authorized', line: line('authorized', data, command, options.applyCommand) };
+                        if (!options.pull) return { kind: 'authorized', line: line('authorized', data, command, keyless) };
                         // Caught here rather than by the loop's catch: a failed pull is a result to
                         // report, not a network blip to poll through.
                         const pulled = await options.pull().catch((error): PullResult => ({
                             kind: 'failed',
                             line: `the pull stopped unexpectedly (${error instanceof Error ? error.message : String(error)}); intent.md may be unchanged.`,
                         }));
-                        return afterAuthorization(pulled, data, command, options.pullCommand ?? 'npx @pathmode/mcp-server@latest pull', options.applyCommand);
+                        return afterAuthorization(pulled, data, command, options.pullCommand ?? 'npx @pathmode/mcp-server@latest pull', keyless);
                     }
                     if (outcome === 'rejected' || (outcome === 'ended' && endReason === 'rejected')) {
-                        return { kind: 'rejected', line: line('rejected', { revision: repoBodyRevision }, command, options.applyCommand) };
+                        return { kind: 'rejected', line: line('rejected', { revision: repoBodyRevision }, command, keyless) };
                     }
                     if (outcome === 'deadline' || outcome === 'ended') return { kind: 'stopped', line: line('stopped', {}, command) };
+                    const feedback = newFeedback(polled.body.feedback, options.afterFeedback);
+                    if (feedback) {
+                        const next = `${command.replace(/ --after-feedback=\S+/, '')} ${FEEDBACK_CURSOR}${feedback.cursor}`;
+                        return { kind: 'feedback', line: feedbackLine(feedback.count, next, keyless?.call) };
+                    }
                     const replies = newGuestReplies(polled.body.guestReplies, options.afterGuestReply);
                     if (replies) {
                         const links = replies.questionIds.map(id => `${options.config.apiUrl.replace(/\/$/, '')}/intent/${encodeURIComponent(options.intentId)}?question=${id}`);
@@ -436,10 +495,11 @@ export async function runWatchReview(argv = process.argv, cwd = process.cwd(), l
     const client = new PathmodeClient(config);
     const result = await watchReview({
         config, intentId: id, runMs, renew: argv.includes('--renew'), build, command: listenCommand(argv),
-        ...(isKeylessListen(argv) ? { applyCommand: applyReviewCommand(argv) } : {}),
+        ...(isKeylessListen(argv) ? { applyCommand: applyReviewCommand(argv), callTool: (tool: string) => callCommand(tool, argv) } : {}),
         pull: () => pullIntentFile({ file, root: cwd, label: relative(cwd, file) || file, getIntent: intentId => client.getIntent(intentId), pullCommand }),
         pullCommand,
         afterGuestReply: guestReplyCursor(argv),
+        afterFeedback: feedbackCursor(argv),
     });
     console.log(result.line);
 }

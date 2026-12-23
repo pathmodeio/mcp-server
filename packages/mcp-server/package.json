@@ -1,6 +1,6 @@
 {
   "name": "@pathmode/mcp-server",
-  "version": "1.46.2",
+  "version": "1.47.0",
   "publishConfig": {
     "access": "public"
   },
@@ -41,6 +41,11 @@
     "strategic-planning"
   ],
   "author": "Pathmode",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pathmodeio/mcp-server.git",
+    "directory": "packages/mcp-server"
+  },
   "license": "MIT",
   "type": "commonjs",
   "engines": {

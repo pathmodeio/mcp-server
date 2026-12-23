@@ -12,7 +12,7 @@ import { writeEscapes } from './write-confinement';
 import { pushSpec } from './push-spec';
 import { ensureProjectMcpConfig, loadProjectConnection, saveProjectConnection, storedOriginCredentials } from './project-config';
 import { clientHeaders } from './client-identity';
-import { cliCommand, shellArg } from './cli-command';
+import { callCommand, cliCommand, shellArg } from './cli-command';
 import { browserTabHandoff, guestQuestionHandoff, handoffMessages } from './handoff-messages';
 import { bodyFingerprint, contentFingerprint, fieldFingerprints } from './intent-file-writer';
 
@@ -407,7 +407,10 @@ export async function runAdopt(argv = process.argv): Promise<void> {
         console.log('');
         console.log('Next');
         console.log('  Keep the browser page open; it moves on automatically.');
-        console.log('  Restart your coding tool once so it reloads .mcp.json and discovers Pathmode.');
+        // The session that ran this has no connected tools yet, but it can finish the review anyway.
+        const attach = callCommand('attach_original_request', [...argv.slice(0, 2), 'adopt', `--file=${path.relative(process.cwd(), filePath)}`]);
+        console.log(`  An agent can go on in this session without a restart: run "${attach} --input=<JSON file>" with {"title": "...", "text": "<the original request, word for word>"}, and follow its reply.`);
+        console.log('  Restart your coding tool when it suits you, so new sessions load the connected Pathmode tools.');
         console.log('');
     } finally { release(); }
 }

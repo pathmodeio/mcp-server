@@ -64,6 +64,7 @@ let hosted = at(R1, 'spec-v1', true);
 let readFails = false;
 let refuseNotAuthorized = false;
 let replaceAfterRead;
+let feedback = [];
 const unexpected = [];
 // Every request the binary sends, including the revision bound to its local check.
 const seen = [];
@@ -107,6 +108,24 @@ const stub = createServer((req, res) => {
     }
     if (url.startsWith(`/api/v1/intents/${ID}/change-requests`)) return send(200, { changeRequests: [], count: 0 });
     if (url.startsWith(`/api/v1/intents/${ID}/premerge-reviews`)) return send(200, { premergeReviews: [], count: 0 });
+    if (url.startsWith(`/api/v1/intents/${ID}/agent-watch`)) {
+        if (req.method === 'POST') return send(201, { watchId: 'watch-1', pollIntervalSeconds: 1 });
+        if (hosted.authorization === 'authorized') return send(200, { outcome: 'authorized', repoBodyRevision: hosted.repoBodyRevision, build: true });
+        const count = feedback.filter(f => f.status === 'open' && f.response_revision !== hosted.repoBodyRevision).length;
+        return send(200, { outcome: 'waiting', ...(count ? { feedback: { count, cursor: 'c'.repeat(16) } } : {}) });
+    }
+    if (url === `/api/v1/intents/${ID}/review-feedback`) {
+        if (req.method === 'GET') return send(200, { feedback, canWrite: true });
+        let raw = '';
+        req.on('data', d => { raw += d; });
+        req.on('end', () => {
+            const sent = JSON.parse(raw);
+            if (sent.expectedRevision !== hosted.repoBodyRevision) return send(409, { error: 'Proposal changed.' });
+            feedback = feedback.map(f => f.id === sent.id ? { ...f, response: sent.response, response_revision: sent.expectedRevision } : f);
+            send(200, { feedback: feedback.find(f => f.id === sent.id) });
+        });
+        return;
+    }
     // Connection telemetry the connected server sends on its own; not part of this chain.
     if (url === '/api/v1/connection/handshake' || url === '/api/v1/connection/tool-call') return send(200, { ok: true });
     unexpected.push(`${req.method} ${url}`);
@@ -126,6 +145,25 @@ function pull(...args) {
         child.stderr.on('data', d => { err += d; });
         child.on('close', code => resolve({ code, out: out.trim(), err }));
     });
+}
+
+/** Runs a command exactly as a listener line printed it, through a shell, as an agent would. */
+function shell(command, input) {
+    return new Promise((resolve) => {
+        const child = spawn(command, { cwd: repo, env, shell: true, stdio: ['pipe', 'pipe', 'pipe'] });
+        let out = '', err = '';
+        child.stdout.on('data', d => { out += d; });
+        child.stderr.on('data', d => { err += d; });
+        child.on('close', code => resolve({ code, out: out.trim(), err }));
+        child.stdin.end(input === undefined ? '' : JSON.stringify(input));
+    });
+}
+/** The quoted command in a line that runs `what`, with its JSON coming from standard input. */
+function printed(line, what) {
+    const found = [...line.matchAll(/"((?:node|npx|pathmode-mcp) [^"]*)"/g)].map(m => m[1]).filter(c => c.includes(what));
+    assert.ok(found.length, `no command for ${what} in: ${line}`);
+    // Where the quoted part is followed by --input=<JSON file>, the agent adds it.
+    return found[0].replace('--input=<JSON file>', '--input=-');
 }
 
 class Session {
@@ -329,6 +367,54 @@ try {
     pre = await connected.call('check_intent_readiness');
     assert.match(pre.text, /Revision: intent\.md matches revision 99999999, which is not authorized \(pending\)\. Do not build\./, pre.text);
     step('a save that leaves the checks list out ends with intent.md holding the workspace checks, and says so');
+
+    // A first review: the session started before the repository was connected, so its server has no
+    // connected tools. Everything from the correction to the build uses only commands the listener
+    // printed, and nothing asks for a restart (live test, 2026-12-23).
+    const beforeReview = { hosted, file: readFileSync(file, 'utf-8') };
+    const first = new Session({ ...env, PATHMODE_API_KEY: '' });
+    await first.init();
+    const firstTools = (await first.send('tools/list', {})).result.tools.map(t => t.name);
+    assert.ok(!firstTools.includes('get_review_feedback') && !firstTools.includes('get_agent_prompt'), firstTools.join());
+    first.close();
+    feedback = [{ id: '3e84de11-c15e-40cf-b009-9c7c1d9e0e79', status: 'open', body: 'Release it two days later.', response: null, response_revision: null }];
+    r = await shell(`node ${DIST} watch-review --file=intent.md --keyless --build`);
+    assert.match(r.out, /^PATHMODE_REVIEW_FEEDBACK: /, r.out + r.err);
+    assert.doesNotMatch(r.out, /restart the coding tool/);
+    const correction = r.out;
+    r = await shell(printed(correction, 'call get_review_feedback'));
+    assert.equal(r.code, 0, r.out + r.err);
+    assert.match(r.out, /Release it two days later\./);
+    r = await shell(printed(correction, 'call intent_save'), { spec: {
+        title: hosted.title, objective: hosted.objective,
+        outcomes: ['Capacity stays allocated until two days after currentPeriodEnd', hosted.outcomes[1].text],
+    } });
+    assert.equal(r.code, 0, r.out + r.err);
+    assert.ok(hosted.outcomes.some(o => (o.text ?? o).includes('two days after')), 'the workspace holds the revision');
+    assert.deepEqual(hosted.edgeCases, beforeReview.hosted.edgeCases, 'a section left out is kept');
+    assert.match(readFileSync(file, 'utf-8'), /two days after currentPeriodEnd/);
+    r = await shell(printed(correction, 'call respond_review_feedback'), { feedbackId: feedback[0].id, response: 'Moved it two days later.' });
+    assert.equal(r.code, 0, r.out + r.err);
+    assert.equal(feedback[0].response_revision, hosted.repoBodyRevision, 'the revision came from intent.md');
+    assert.equal(feedback[0].status, 'open', 'only the reviewer closes a request');
+    step('a first review answers a correction with the printed commands, without a restart');
+
+    r = await shell(printed(correction, 'watch-review').replace('--keyless', '--keyless --wait=10'));
+    assert.match(r.out, /^PATHMODE_REVIEW_WAITING: /, r.out + r.err);
+    r = await shell(`node ${DIST} call get_agent_prompt --file=intent.md mode=execute`);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /^# NOT THE REVISION TO BUILD/);
+    feedback = [{ ...feedback[0], status: 'resolved' }];
+    hosted = { ...hosted, authorization: 'authorized', authorizedRepoBodyRevision: hosted.repoBodyRevision };
+    r = await shell(printed(correction, 'watch-review'));
+    assert.match(r.out, /^PATHMODE_REVIEW_AUTHORIZED: /, r.out + r.err);
+    assert.doesNotMatch(r.out, /restart the coding tool/);
+    r = await shell(printed(r.out, 'call get_agent_prompt'));
+    assert.equal(r.code, 0, r.out + r.err);
+    assert.match(r.out, /SMOKE EXECUTION BUNDLE[\s\S]*Run each one as "node [^"]* call <tool> --file=intent\.md"/);
+    step('the same session is refused before approval, then gets the execution prompt after it');
+    hosted = beforeReview.hosted; feedback = [];
+    writeFileSync(file, beforeReview.file);
 
     // The second change in an adopted repository (staging run, 2026-10-20). The connected file has
     // shipped; the next request needs its own proposal. The preflight must say the shipped

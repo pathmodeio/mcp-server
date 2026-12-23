@@ -30,20 +30,6 @@ import { repoChoiceProposalsSchema, mergeRepoChoiceProposals } from '../../inten
  *   }
  */
 
-// ─── Fetch polyfill for Node < 18 or restricted environments ──
-if (typeof globalThis.fetch === 'undefined') {
-    try {
-        // undici is bundled with Node 18+ but fetch may not be exposed
-        const undici = require('undici');
-        globalThis.fetch = undici.fetch;
-        globalThis.Request = undici.Request;
-        globalThis.Response = undici.Response;
-        globalThis.Headers = undici.Headers;
-    } catch {
-        console.error('[pathmode-mcp] Warning: fetch is not available and undici could not be loaded. Requires Node.js >= 18.');
-    }
-}
-
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { randomUUID } from 'crypto';
 import { guestResultLines, pushSpec, type PushDecision } from './push-spec';
@@ -97,8 +83,9 @@ import { isInstallSkillsCommand, runInstallSkills } from './install-skills';
 import { isVersionCommand, isHelpCommand, formatVersion, formatHelp } from './cli-info';
 import { isAdoptCommand, runAdopt } from './adopt';
 import { shellArg } from './cli-command';
-import { cliCommand, isWatchReviewCommand, restartCommand, runWatchReview } from './watch-review';
+import { cliCommand, isWatchReviewCommand, listenCommand, restartCommand, runWatchReview } from './watch-review';
 import { isApplyReviewCommand, runApplyReview } from './apply-review';
+import { callTool, isCallCommand } from './call-tool';
 import { isPullCommand, pullExitCode, pullLine, runPull } from './pull-command';
 import { afterAdoptionSteps, CLOUD_MODE_INSTRUCTIONS, differentChangeNote, LOCAL_MODE_INSTRUCTIONS, localHandoffOffer, noIntentWorkflow, reviewHandoffOffer } from './server-instructions';
 import { recordOwnershipAsked, shouldAskOwnership } from './handoff-asked';
@@ -200,7 +187,8 @@ if (!isLocalMode && cloudConfig) {
 
 // Named the way this server was started, so an agent on a local build or a global install is not
 // sent to a published version that may not have the command.
-const WATCH_COMMAND = restartCommand(process.argv);
+// A `call` runs for a session without the connected tools, so its listener must be a keyless one.
+const WATCH_COMMAND = isCallCommand() ? listenCommand([...process.argv, '--keyless']) : restartCommand(process.argv);
 // The pull, named the same way (rehearsal run 3, finding F3): a line naming the published
 // `npx …@latest pull` sent an agent on an unpublished or pinned build to a version without the
 // subcommand, which starts the MCP server and waits on stdin.
@@ -3242,6 +3230,14 @@ server.resource(
 // ============================================================
 
 async function main() {
+    if (isCallCommand()) {
+        const { text, failed } = await callTool(server, { version: SERVER_VERSION, connected: !isLocalMode });
+        console.log(text);
+        // Not process.exit: that can cut off long output, and the tool-call record still being sent.
+        process.exitCode = failed ? 1 : 0;
+        return;
+    }
+
     const transport = new StdioServerTransport();
 
     // Tell Pathmode we launched. Hooked to oninitialized rather than placed after

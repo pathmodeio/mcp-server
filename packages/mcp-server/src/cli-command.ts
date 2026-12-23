@@ -24,6 +24,15 @@ export function shellArg(value: string, platform: NodeJS.Platform = process.plat
     return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
+/**
+ * One connected tool, run from the shell (call-tool.ts): what a session that started without a key
+ * is told to run where a connected session is told the tool's name.
+ */
+export function callCommand(tool: string, argv = process.argv): string {
+    const file = argv.find(arg => arg.startsWith('--file='));
+    return `${cliCommand('call', argv)} ${tool}${file ? ` ${shellArg(file)}` : ''}`;
+}
+
 /** Any subcommand, named the way this process was started (see restartCommand). */
 export function cliCommand(subcommand: string, argv = process.argv): string {
     const script = argv[1] || '';

@@ -26,6 +26,11 @@
     "cli"
   ],
   "author": "Pathmode",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pathmodeio/mcp-server.git",
+    "directory": "packages/cli"
+  },
   "license": "MIT",
   "type": "commonjs",
   "homepage": "https://pathmode.io",

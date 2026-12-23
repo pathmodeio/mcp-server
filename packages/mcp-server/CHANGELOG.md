@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.47.0 (2026-12-23)
+
+A first review no longer needs a restart. The session that connects a repository can answer corrections and start the approved build. Update the client and restart any running listener.
+
+- `call <tool>` runs one connected tool from the shell, with the same checks as in a connected session. It is for a session that started before the repository was connected, which has no connected tools of its own.
+- A `--keyless` listener names those commands when the reviewer sends a correction, approves or rejects the proposal. Before, it asked for a restart of the coding tool. A build still needs the approval and the execution checks.
+- `adopt` without `--handoff` names the command that attaches the original request, so the agent can go on in the same session.
+- `apply-review` names the commands that apply or reject a request to change spec text, instead of asking for a restart.
+
+## 1.46.3 (2026-12-23)
+
+A reviewer's written corrections now reach the agent listening for them. Update the client and restart any running listener.
+
+- `watch-review` prints `PATHMODE_REVIEW_FEEDBACK` when the reviewer uses "Correct this", asks for a change or answers "Still not right". Before, it reported answers and approvals only, so a correction could block approval while the agent heard nothing.
+- The line tells the agent to read the exact words, revise the proposal and respond. The reviewer still closes each request and approves the revision.
+- Each set of unanswered requests is reported once. The restart command carries `--after-feedback`, so listening again doesn't repeat it, and a new request or follow-up is still reported.
+- A listener started with `--keyless` can't answer a correction, because its session has no Pathmode tools. It says so, and asks for a restart of the coding tool.
+- The package no longer bundles the `undici` library, a fallback for Node versions before 18 that the package never supported. It is a smaller download, and nothing changes on Node 18 or later.
+
 ## 1.46.2 (2026-12-23)
 
 License fix and clearer preflight wording. Reconnect MCP clients after updating.

@@ -57,6 +57,8 @@ const server = http.createServer(async(req,res)=>{
             assert.equal(body.sessionId,sessionId); assert.equal(body.intentId,id); completions++;
             return send(200,{ok:true});
         }
+        if(req.url===`/api/v1/intents/${id}/original-request`) return send(200,{sourceDocumentId:'s',evidenceId:'e',title:body.title,characterCount:body.text.length,created:true});
+        if(req.url.startsWith('/api/v1/connection/')) return send(200,{ok:true});
         return send(404,{error:`Unexpected request ${req.method} ${req.url}`});
     } catch(error) { send(500,{error:error.message}); }
 });
@@ -91,6 +93,17 @@ try {
     failUpload=false;
     result=await run();assert.equal(result.code,0,result.output);assert.equal(starts,1);assert.equal(keys,1);assert.equal(creates,1);assert.equal(completions,1);
     assert.equal(fs.existsSync(receipt),false,'completion removes the pending secret and key copy');
+    // The key was stored a moment ago; the session that ran adopt goes on without a restart.
+    const attach=result.output.match(/run "([^"]* call attach_original_request [^"]*)"/)?.[1]; assert.ok(attach,result.output);
+    const attached=await new Promise(resolve=>{
+        const child=spawn(attach.replace('<JSON file>','-'),{cwd:repo,env:{PATH:process.env.PATH,HOME:home,USERPROFILE:home},shell:true,stdio:['pipe','pipe','pipe']});
+        let output='';child.stdout.on('data',data=>output+=data);child.stderr.on('data',data=>output+=data);
+        child.on('close',code=>resolve({code,output}));child.stdin.end(JSON.stringify({title:'ENG-1',text:'Let people retry a failed payment.'}));
+    });
+    assert.equal(attached.code,0,attached.output);
+    assert.equal(requests.find(r=>r.url.endsWith('/original-request')).body.text,'Let people retry a failed payment.');
+    assert.match(attached.output,/watch-review --file=intent\.md --keyless --build/);
+    assert.ok(!attached.output.includes(apiKey),'secrets must not be printed');
     const completedFile=fs.readFileSync(path.join(repo,'intent.md'),'utf8');
     result=await run();assert.equal(result.code,0,result.output);assert.equal(creates,1,'completed retries cannot upload again');
     assert.match(result.output,/Already connected/);
@@ -101,5 +114,5 @@ try {
     result=await run();assert.match(result.output,/AUTHORIZATION_PENDING/);assert.equal(starts,3,'revoked key can start fresh approval');
     assert.ok(!fs.readFileSync(path.join(repo,'.mcp.json'),'utf8').includes(apiKey));
     assert.ok(!fs.readFileSync(path.join(repo,'.pathmode/config.json'),'utf8').includes(apiKey));
-    console.log('PASS: packed agent adoption precondition, late approval, secret permissions, lost-response recovery, transient session failures, failed-upload recovery, one key, one intent, no repeated upload.');
+    console.log('PASS: packed agent adoption precondition, late approval, secret permissions, lost-response recovery, transient session failures, failed-upload recovery, one key, one intent, no repeated upload, original request attached without a restart.');
 } finally { await new Promise(resolve=>server.close(resolve));fs.rmSync(temporary,{recursive:true,force:true}); }

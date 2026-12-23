@@ -44,6 +44,8 @@ export function formatHelp(version: string): string {
         '                                           workspace body. Never overwrites local edits.',
         '  npx @pathmode/mcp-server apply-review    Apply a colleague\'s choice and decision answers',
         '                                           to this repo\'s connected intent.md.',
+        '  npx @pathmode/mcp-server call <tool>     Run one connected tool, for a session that started',
+        '                                           before this repo was connected.',
         '  npx @pathmode/mcp-server install-skills  Install the skill pack into this project.',
         '  npx @pathmode/mcp-server --version       Print the version.',
         '  npx @pathmode/mcp-server --help          Print this help.',
@@ -68,6 +70,8 @@ export function formatHelp(version: string): string {
         '  watch-review --build --declare / --no-build --declare changes that for the current review and exits;',
         '  a listener already running keeps listening. A build still needs the execution checks to pass.',
         '  watch-review pulls intent.md when the person authorizes; a pull that cannot land blocks the build.',
+        '  call takes text as name=value and JSON with --input=<file> or --input=- (standard input);',
+        '  --schema prints a tool\'s arguments. The intent and revision come from intent.md.',
         '  pull --discard-local replaces local edits in the spec fields with the workspace body.',
         'Docs: https://pathmode.io/developers · Preflight: https://preflight.pathmode.io',
     ].join('\n');

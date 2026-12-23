@@ -340,12 +340,26 @@ npx @pathmode/mcp-server@latest apply-review --file=<intent file>
 
 `apply-review` applies product-choice and decision answers through their change requests, then
 pulls `intent.md`. It sends no local spec fields, so hosted details that Markdown cannot carry are
-kept. A request to change spec text is named and left open. It reports guest answers that are still
+kept. A request to change spec text is named and left open, with the commands that apply or reject
+it. It reports guest answers that are still
 waiting for a workspace member. After applying, it asks you to send the updated proposal, in the
 thread where you asked, to whoever approves it. Pathmode does not send it.
 
-A keyless session cannot run the execution check. Restart or reconnect your MCP client before
-handling a spec-text request or building after approval.
+For everything else the review needs, `call` runs one connected tool from the shell. The listener
+prints the exact command when a reviewer sends a correction or approves the proposal, so a first
+review never waits for the coding tool to restart:
+
+```bash
+npx @pathmode/mcp-server@latest call get_review_feedback --file=<intent file>
+npx @pathmode/mcp-server@latest call respond_review_feedback --file=<intent file> --input=<JSON file>
+npx @pathmode/mcp-server@latest call get_agent_prompt --file=<intent file> mode=execute
+```
+
+Pass text as `name=value` and anything else as JSON with `--input=<file>`, or `--input=-` for
+standard input. The intent and its revision come from the file. `--schema` prints a tool's
+arguments. Each tool makes the same checks as in a connected session.
+
+A build after approval still needs `get_agent_prompt` with `mode=execute` to succeed.
 
 ### Start the next change
 

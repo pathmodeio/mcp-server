@@ -222,7 +222,7 @@ export function afterAdoptionSteps(watchCommand: string): string {
         'tell the person you are listening for their answers, and end the turn; otherwise stop for review. Restart it without either flag after applying answers. ' +
         `If the person changes their mind about building, for example "hold off", leave the background listener running and run ${watchCommand} --build --declare or ${watchCommand} --no-build --declare beside it: ` +
         'it records the change for this review and exits, and the listener still reports their answers and verdict. Changing whether to build never means stopping the listener. ' +
-        'When it prints a line, follow it: PATHMODE_REVIEW_READY names change requests to apply or reject, then start it again; PATHMODE_REVIEW_WAITING means start it again; the other lines end listening and say what to do. ' +
+        'When it prints a line, follow it: PATHMODE_REVIEW_READY names change requests to apply or reject, then start it again; PATHMODE_REVIEW_FEEDBACK means the reviewer asked for a change in their own words, so read and answer it; PATHMODE_REVIEW_WAITING means start it again; the other lines end listening and say what to do. ' +
         'Add --renew only when the person asks you to listen again after PATHMODE_REVIEW_STOPPED. ' +
         'After any authorization, build only once get_agent_prompt with mode "execute" succeeds: if it refuses as not ready, tell the person the blockers it names and do not implement, because an authorization does not accept failed execution checks.';
 }

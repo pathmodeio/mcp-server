@@ -104,7 +104,10 @@ describe('apply-review', () => {
         expect(result.kind).toBe('partial');
         expect(s.push).toHaveBeenCalledTimes(1);
         expect(result.line).toMatch(/r3 \(replace outcomes\)/);
-        expect(result.line).toMatch(/restart the coding tool/);
+        // The session cannot call the connected tools, so each step is a command it can run.
+        for (const tool of ['list_intent_change_requests', 'intent_save', 'reject_intent_change_request']) expect(result.line).toContain(`call ${tool}`);
+        expect(result.line).toContain('its exact changeRequestId and baseRepoBodyRevision beside spec');
+        expect(result.line).not.toMatch(/restart the coding tool/);
     });
 
     it('stops at a refused apply and says what was applied before it', async () => {
