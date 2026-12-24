@@ -14,7 +14,8 @@
 import { describe, expect, it } from 'vitest';
 import { carryAuthorContent } from './author-content';
 import { formatIntentMd } from './intent-compiler';
-import { parseIntentMarkdown, SECTION_ALIASES } from './local-reader';
+import { SECTION_ALIASES } from '../../intentspec-format/normalize';
+import { parseIntentMarkdown } from './local-reader';
 
 const ANTHROPIC_DRAFT = `# Intent: shipment status self-service
 Author: Sam. Status: draft.
@@ -42,7 +43,7 @@ const repaired = (overrides: Record<string, unknown> = {}) => formatIntentMd({
 
 /** The field values a reader gets, without the id and version bookkeeping. */
 const fieldsOf = (content: string) => {
-    const { id: _id, version: _version, ...rest } = parseIntentMarkdown(content);
+    const { id: _id, version: _version, unreadText: _unread, notInEffect: _scope, ...rest } = parseIntentMarkdown(content);
     return rest;
 };
 
@@ -64,7 +65,7 @@ describe('carryAuthorContent', () => {
 
         it('reports the section when clearing the objective would activate it', () => {
             const next = '# Export reconciliation\n';
-            expect(carryAuthorContent(previous, next)).toEqual({ content: next, carried: [], dropped: [alias] });
+            expect(carryAuthorContent(previous, next)).toEqual({ content: next, carried: [], dropped: [alias], lost: [] });
         });
     });
 
@@ -90,16 +91,18 @@ describe('carryAuthorContent', () => {
             expect(carryAuthorContent(result.content, next).content).toBe(result.content);
         });
 
-        it('reports the prose when the saved file would read it as the outcomes', () => {
+        it('keeps the prose when nothing shadows it any more, because a paragraph is never an outcome', () => {
             const next = '# Export reconciliation\n\n## Objective\nAnalysts cannot reconcile exports.\n';
-            expect(carryAuthorContent(previous, next)).toEqual({ content: next, carried: [], dropped: ['Proposed outcome'] });
+            const { content, carried, dropped } = carryAuthorContent(previous, next);
+            expect([carried, dropped]).toEqual([['Proposed outcome'], []]);
+            expect(parseIntentMarkdown(content).outcomes).toEqual([]);
         });
 
         it('treats a list under it as spec, since a section list overrides frontmatter', () => {
             const listed = `${frontmatter}# Export reconciliation\n\n## Objective\nAnalysts cannot reconcile exports.\n\n## Proposed outcome\n- Analysts reconcile an export in one pass\n`;
             expect(parseIntentMarkdown(listed).outcomes).toEqual(['Analysts reconcile an export in one pass']);
             const next = '# Export reconciliation\n\n## Objective\nAnalysts cannot reconcile exports.\n\n## Outcomes\n- Analysts reconcile an export in one pass\n';
-            expect(carryAuthorContent(listed, next)).toEqual({ content: next, carried: [], dropped: [] });
+            expect(carryAuthorContent(listed, next)).toEqual({ content: next, carried: [], dropped: [], lost: [] });
         });
     });
 
@@ -201,10 +204,122 @@ describe('carryAuthorContent', () => {
         expect(carried).not.toContain('Not a heading');
     });
 
+    // An unclosed comment or fence runs to the end of the file, so carried as it was it hid the whole
+    // new spec, and every later save appended another copy.
+    it.each([
+        ['comment under the title', '# T\n\n<!-- never closed\n\n## Objective\nOld text.\n'],
+        ['fence under the title', '# T\n\n```yaml\n- never closed\n\n## Objective\nOld text.\n'],
+        ['fence in a section', '# T\n\n## Notes\n````md\nnever closed\n```\n'],
+        ['comment in a section', '# T\n\n## Notes\nText <!-- never closed\n'],
+        ['fence inside an unclosed comment', '# T\n\n## Notes\n<!--\n~~~\nnever closed\n'],
+        ['fence that only looks closed', '# T\n\n```\none\n```js\ntwo\n'],
+    ])('keeps an unclosed %s without hiding the new spec, once', (_name, previous) => {
+        const next = repaired();
+        const first = carryAuthorContent(previous, next);
+        expect(first.content).toContain(previous.trim().split('\n').pop());
+        expect(fieldsOf(first.content)).toEqual(fieldsOf(next));
+        expect(carryAuthorContent(first.content, next).content).toBe(first.content);
+    });
+
+    it('reads a heading as the parser does when a comment shares its line', () => {
+        const previous = '# T\n\n## Constraints <!-- hard limits only -->\n- Old limit\n\n<!-- a\n## Not a section\n-->\n';
+        const { carried, content } = carryAuthorContent(previous, repaired());
+        expect(carried).toEqual([]);
+        expect(content).not.toContain('Old limit');
+    });
+
+    it('names scope items that counted for nothing and are gone, and not ones the save moved', () => {
+        const previous = '# T\n\n## Scope\n**Out of scope:**\n- Billing\n**Not now:**\n- Exports\n- Refunds\n';
+        const next = '# T\n\n## Scope\n**Out of scope:**\n- Billing\n- Refunds\n';
+        expect(carryAuthorContent(previous, next).lost).toEqual([{ heading: 'Scope', text: ['Exports'] }]);
+    });
+
+    describe('text in a field\'s section that no field holds', () => {
+        const previous = [
+            '# T', '', '## Objective', 'Shoppers lose their cart.', '<!-- ask Sam -->', '', '## Constraints', 'These matter most to support.', '',
+            '- Keep the cart for 30 days', '', '1. Never charge twice', '', '## Constraints', 'These matter most to support.', '',
+            '- Keep the cart for 30 days', '', '```', 'cart.ttl = 30d', '```', '1. Never charge twice', '',
+        ].join('\n');
+        const same = '# T\n\n## Objective\nShoppers lose their cart.\n\n## Constraints\n- Keep the cart for 30 days\n';
+        const changed = same.replace('30 days', '60 days');
+
+        it('stays exactly as written when the save did not change the field', () => {
+            const { content, carried, lost } = carryAuthorContent(previous, same, { keepInFields: true });
+            expect(content).toContain('Shoppers lose their cart.\n<!-- ask Sam -->');
+            expect(content).toContain('## Constraints\nThese matter most to support.\n\n- Keep the cart for 30 days\n\n```\ncart.ttl = 30d\n```\n1. Never charge twice');
+            expect(content.match(/^## Constraints$/gm)).toHaveLength(1);
+            expect(carried).toEqual(['text in Objective', 'text in Constraints']);
+            // The reader takes the last of two equal headings, so the earlier one goes, and is named.
+            expect(lost).toEqual([{ heading: 'Constraints', text: ['These matter most to support.', '1. Never charge twice'] }]);
+            expect(fieldsOf(content)).toEqual(fieldsOf(same));
+            expect(carryAuthorContent(content, same, { keepInFields: true }).content).toBe(content);
+        });
+
+        it('stays around the new items when the save changed the field, apart from text that became an item', () => {
+            const next = `${changed}- Never charge twice\n`;
+            const { content, carried, lost } = carryAuthorContent(previous, next, { keepInFields: true });
+            const items = next.slice(next.indexOf('## Constraints\n') + '## Constraints\n'.length).trim();
+            expect(content).toContain(`## Constraints\nThese matter most to support.\n\n${items}\n\n\`\`\`\ncart.ttl = 30d\n\`\`\`\n`);
+            expect(content).not.toContain('1. Never charge twice');
+            expect(carried).toEqual(['text in Objective', 'text in Constraints']);
+            expect(lost).toHaveLength(1);
+            expect(fieldsOf(content)).toEqual(fieldsOf(next));
+            expect(carryAuthorContent(content, next, { keepInFields: true }).content).toBe(content);
+        });
+
+        it('keeps numbered limits when an answered choice adds the first item', () => {
+            const before = '# T\n\n## Constraints\n1. Never charge twice\n2. Never store card numbers\n';
+            const { content, lost } = carryAuthorContent(before, '# T\n\n## Constraints\n- Apply current prices\n', { keepInFields: true });
+            expect(content).toBe('# T\n\n## Constraints\n1. Never charge twice\n2. Never store card numbers\n\n- Apply current prices\n');
+            expect(lost).toEqual([]);
+        });
+
+        it('is never kept in a connected file, where no reviewer saw it', () => {
+            const { content, carried, lost } = carryAuthorContent(previous, same);
+            expect(content).toBe(same);
+            expect(carried).toEqual([]);
+            expect(lost.map(({ heading }) => heading)).toEqual(['Objective', 'Constraints', 'Constraints']);
+        });
+
+        it('covers decisions the reader cannot parse, and a wrapped reason', () => {
+            const log = '# T\n\n## Decisions & Ruled-Out Alternatives\n- **Keep carts** — people come back\n  within a month\n- We also picked Redis\n';
+            const next = '# T\n\n## Decisions & Ruled-Out Alternatives\n- **Keep carts** — people come back\n';
+            expect(carryAuthorContent(log, next, { keepInFields: true }).content).toContain('within a month\n- We also picked Redis');
+            expect(carryAuthorContent(log, next).lost).toEqual([{ heading: 'Decisions & Ruled-Out Alternatives', text: ['within a month', '- We also picked Redis'] }]);
+        });
+
+        it('writes nothing into a code block that shows a spec', () => {
+            const example = '## Implementation Context\n```md\n# T\n## Constraints\n- From the example\n## Confirmations\n```\n';
+            const before = `# T\n\n${example}\n## Constraints\nHouse rules:\n- Old limit\n`;
+            const after = `# T\n\n${example}\n## Constraints\n- New limit\n`;
+            const { content } = carryAuthorContent(before, after, { keepInFields: true });
+            expect(content).toBe(`# T\n\n${example}\n## Constraints\nHouse rules:\n\n- New limit\n`);
+            expect(carryAuthorContent(`Above.\n${before}\n## Notes\nMine.\n`, after).content).toContain('# T\n\nAbove.\n\n## Implementation Context\n```md\n# T\n## Constraints');
+        });
+
+        it('keeps the start of a comment that an item opens, so what it hides stays hidden', () => {
+            const before = '# T\n\n## Constraints\n- Old limit <!-- was:\n- Never refund\n-->\n';
+            const { content } = carryAuthorContent(before, '# T\n\n## Constraints\n- New limit\n', { keepInFields: true });
+            expect(content).toBe('# T\n\n## Constraints\n- New limit\n\n<!-- was:\n- Never refund\n-->\n');
+            expect(parseIntentMarkdown(content).constraints).toEqual(['New limit']);
+        });
+
+        it('keeps a bold line that groups nothing, and text after an empty marker', () => {
+            const before = '# T\n\n## Constraints\n**Money:**\n- Old limit\n-\nAsk legal.\n';
+            expect(carryAuthorContent(before, '# T\n\n## Constraints\n- New limit\n', { keepInFields: true }).content)
+                .toBe('# T\n\n## Constraints\n**Money:**\n\n- New limit\n\nAsk legal.\n');
+        });
+
+        it('keeps a workspace section that a local save cannot write', () => {
+            const exported = `${same}\n## Supporting Evidence\n- Six tickets in May\n`;
+            expect(carryAuthorContent(exported, same, { keepInFields: true }).content).toContain('## Supporting Evidence\n- Six tickets in May');
+        });
+    });
+
     it('returns the new file unchanged when there is nothing to carry', () => {
         const next = repaired();
         expect(carryAuthorContent(repaired({ objective: 'Older objective text for the same intent.' }), next))
-            .toEqual({ content: next, carried: [], dropped: [] });
+            .toEqual({ content: next, carried: [], dropped: [], lost: [] });
     });
 
     // Regression, 2026-09-27. The reader reads an alias only when its canonical heading is absent,
@@ -215,11 +330,11 @@ describe('carryAuthorContent', () => {
         'an alias its canonical heading shadows (## %s over ## %s)',
         (field, alias) => {
             const next = `# T\n\n## ${field}\n- Canonical text.\n`;
-            const previous = `${next}\n## ${alias}\nShadowed text.\n`;
+            const previous = `${next}\n## ${alias}\n- Shadowed text.\n`;
 
             it('is carried, verbatim and listed, and the parser still reads the canonical section', () => {
                 const { content, carried, dropped } = carryAuthorContent(previous, next);
-                expect(content).toContain(`## ${alias}\nShadowed text.`);
+                expect(content).toContain(`## ${alias}\n- Shadowed text.`);
                 expect(carried).toEqual([alias]);
                 expect(dropped).toEqual([]);
                 expect(fieldsOf(content)).toEqual(fieldsOf(next));
@@ -234,7 +349,7 @@ describe('carryAuthorContent', () => {
             // would become that field, and the file would not hold the spec the save wrote.
             it('is reported, not carried, when the new file would read it', () => {
                 const emptied = '# T\n';
-                expect(carryAuthorContent(previous, emptied)).toEqual({ content: emptied, carried: [], dropped: [alias] });
+                expect(carryAuthorContent(previous, emptied)).toEqual({ content: emptied, carried: [], dropped: [alias], lost: [] });
             });
         },
     );

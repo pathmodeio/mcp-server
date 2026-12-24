@@ -5,7 +5,7 @@ import { readIntentFile, readIntentMeta } from './local-reader';
 import { guestResultLines, pushSpec, type PushSpecInput } from './push-spec';
 import { pullIntentFile, type PullResult } from './revision-sync';
 import { callCommand } from './cli-command';
-import { APPLY_REVIEW_COMMAND, cliCommand, keylessSaveSteps, listenCommand, listenCursors } from './watch-review';
+import { APPLY_REVIEW_COMMAND, cliCommand, keylessSaveSteps, listenCommand, listenCursors, removalNote } from './watch-review';
 
 /**
  * `apply-review`: apply a colleague's review answers to a connected intent.md from a coding session
@@ -115,6 +115,8 @@ export async function applyReview(options: {
         if (pulled.kind !== 'updated' && pulled.kind !== 'unchanged') {
             return failed(applied, `${label} was not brought to the workspace body: ${pulled.line}`);
         }
+        const removal = removalNote(pulled).trim();
+        if (removal) attribution.push(removal);
     }
 
     // The reviewer was told their part is done and that the updated proposal will be sent to them, so

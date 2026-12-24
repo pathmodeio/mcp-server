@@ -64,9 +64,11 @@ import {
     resolveNamedIntentPath,
 } from './repo-bound-preflight';
 import { fsIntentFileIO, INTENT_FILE_NAME, listRelative, locateIntentFile } from './intent-file-location';
-import { renderIntentFile } from './intent-file-writer';
+import { quietLosses, renderIntentFile, type RenderIntentFileInput } from './intent-file-writer';
 import { keepMeasurements, unreadableMeasurements } from './author-frontmatter';
-import { assessRevision, pullIntentFile, revisionLine, type PullResult, type RevisionState } from './revision-sync';
+import { assessRevision, localAsFields, pullIntentFile, revisionLine, type PullResult, type RevisionState } from './revision-sync';
+import { sectionLabel, type RemovedText } from './removed-text';
+import { isUtf8, NOT_UTF8, replaceWithBackup } from './replace-with-backup';
 import type { NotAuthorizedBody, RevisionChangedBody } from '../../intentspec-format/executionDelivery';
 import { replaceFile } from './replace-file';
 import { writeEscapes } from './write-confinement';
@@ -488,11 +490,6 @@ function intentFileLabel(dir: string, file: string): string {
     return listRelative(dir, [file]);
 }
 
-/**
- * Connected mode: whether a repository intent file holds the revision that may be built
- * (revision-sync.ts). Undefined in keyless mode and for a file that was never connected, where the
- * file is the only authority and there is nothing to compare it with.
- */
 /** The server's refusal to issue execution context, in the same words as the local refusal. */
 function notAuthorizedRefusal(body: NotAuthorizedBody, file?: string) {
     const verdict = body.intakeReviewPending ? 'its intake review is pending'
@@ -515,16 +512,27 @@ function notAuthorizedRefusal(body: NotAuthorizedBody, file?: string) {
     };
 }
 
+/**
+ * Connected mode: whether a repository intent file holds the revision that may be built
+ * (revision-sync.ts). Undefined in keyless mode and for a file that was never connected, where the
+ * file is the only authority and there is nothing to compare it with.
+ */
 async function repoRevisionState(filePath: string, asksForThisIntent = false): Promise<{ id: string; state: RevisionState; status?: string } | undefined> {
     if (isLocalMode) return undefined;
     let content: string;
     try { content = readFileSync(filePath, 'utf-8'); } catch { return undefined; }
     const meta = readIntentMetaFromContent(content);
-    if (!meta?.id) return undefined;
-    // Deleting `specVersion` alone used to skip the check (security audit 2026-12-23, S1-17). Any
-    // other stamp of a connected file is enough to check it, and so is the workspace being asked for
-    // this very intent. A draft with no stamp was never connected: no request is made about it.
-    if (!asksForThisIntent && !(meta.specVersion || meta.repoBodyRevision || meta.syncedBody || meta.authorization)) return undefined;
+    // Deleting `specVersion` alone used to skip the check (security audit 2026-12-23, S1-17), and so did
+    // deleting `id` (review of 2026-12-24). Any stamp of a connected file is enough to check it, and so
+    // is the workspace being asked for this very intent. A draft with no stamp was never connected: no
+    // request is made about it.
+    const connected = !meta || !!(meta.specVersion || meta.repoBodyRevision || meta.syncedBody || meta.authorization);
+    if (!connected && !asksForThisIntent) return undefined;
+    if (!meta?.id) {
+        if (!connected) return undefined;
+        const reason = `the file was synced from a workspace, but its ${meta ? 'id is missing or is not text' : 'frontmatter cannot be read'}, so it cannot be compared with what a person authorized. Restore the frontmatter from version control`;
+        return { id: '', state: assessRevision(content, undefined, reason) };
+    }
     try {
         const intent = await requireCloudClient().getIntent(meta.id);
         return { id: meta.id, state: assessRevision(content, intent), status: intent.status };
@@ -1169,14 +1177,14 @@ cloudOnly.registerTool(
             let existing = '';
             try { existing = readFileSync(filePath, 'utf-8'); } catch { /* file doesn't exist yet */ }
             const merged = mergePathmodeSection(existing, section);
-            if (merged.action !== 'unchanged') replaceFile(filePath, merged.content, { root: process.cwd() });
+            const saved = merged.action === 'unchanged' ? '' : writeBackedUp(filePath, merged.content, process.cwd());
             const msg: Record<string, string> = {
                 unchanged: `✓ ${filePath} is already in sync with Pathmode — no drift.`,
                 created: `✓ Created ${filePath} from your Pathmode context.`,
                 appended: `✓ Added the Pathmode context section to ${filePath}.`,
                 replaced: `✓ Synced ${filePath} — refreshed the Pathmode context section from canonical.`,
             };
-            return { content: [{ type: 'text', text: msg[merged.action] }] };
+            return { content: [{ type: 'text', text: msg[merged.action] + saved }] };
         } catch (e: any) {
             return { content: [{ type: 'text', text: `Sync failed: ${e.message}` }] };
         }
@@ -2219,7 +2227,7 @@ server.registerTool(
 server.registerTool(
     'intent_save',
     {
-        description: 'Save an intent spec to the repository intent.md — the default choice when you are working inside a repository. With no path it writes the file check_intent_readiness reads: intent.md at the project root, or the single intent.md in an intent/ folder when the root has none. With a Pathmode API key set it ALSO creates or updates the intent in the workspace and records the sync in the file, so the file is the projection of the record rather than a second copy of it. Re-saving the same intent bumps its version and preserves its status; it never silently replaces a different intent. Never block saving a failing spec: it saves, and the reply names its blockers; do not start implementation from it. Use create_intent instead when there is no repository to write into.',
+        description: 'Save an intent spec to the repository intent.md — the default choice when you are working inside a repository. With no path it writes the file check_intent_readiness reads: intent.md at the project root, or the single intent.md in an intent/ folder when the root has none. With a Pathmode API key set it ALSO creates or updates the intent in the workspace and records the sync in the file, so the file is the projection of the record rather than a second copy of it. Re-saving the same intent bumps its version and preserves its status; it never silently replaces a different intent. An optional field you leave out keeps what the intent has; send it empty to remove it. Never block saving a failing spec: it saves, and the reply names its blockers; do not start implementation from it. Use create_intent instead when there is no repository to write into.',
         inputSchema: {
             spec: intentSpecObject,
             localDraft: z.boolean().optional().describe('Save an unconnected local draft, even with an API key. Use before repository adoption. Cannot detach an already connected file or apply a change request. With overwrite: true and a spec without an id, it starts the NEXT proposal in place of a connected file: that file is retained in .pathmode/retired/ with its cloud identity, and the draft is adopted next.'),
@@ -2255,6 +2263,25 @@ server.registerTool(
  * answer_product_choice reads and resolves before calling it, and that read belongs in the same
  * section as the write, or two answers in flight together lose one (Fieldnote run 7).
  */
+/** Rewrite a file, keeping the old one. Returns the sentence that says where, or nothing. */
+function writeBackedUp(filePath: string, content: string, root: string, whole = false): string {
+    const result = replaceWithBackup(filePath, content, root, { whole });
+    if (!result.ok) throw new Error(result.reason);
+    return result.backup ? `\n\nThe previous ${basename(filePath)} is saved at ${result.backup}.` : '';
+}
+
+/** Removed text for a save reply: the first 20 pieces, and how many more there are. */
+function listRemoved(pieces: string[]): string[] {
+    const short = pieces.slice(0, 20).map(piece => `  - ${piece.length > 200 ? `${piece.slice(0, 200)}…` : piece}`);
+    return pieces.length > 20 ? [...short, `  - and ${pieces.length - 20} more`] : short;
+}
+
+/** What each optional part of a spec is called in a reply. A save that leaves one out does not remove it. */
+const OPTIONAL_PARTS = [
+    ['currentState', 'Current State'], ['implementationContext', 'Implementation Context'], ['scope', 'Scope'], ['constraints', 'Constraints'],
+    ['edgeCases', 'Edge Cases'], ['healthMetrics', 'Health Metrics'], ['verification', 'Verification'],
+] as const;
+
 async function performIntentSave(
     spec: IntentSpecInput,
     path: string | undefined,
@@ -2339,6 +2366,23 @@ async function performIntentSave(
         // The preflight verdict travels with the file: stamped into frontmatter on every save,
         // recomputed from the spec alone (deterministic). A failing verdict never blocks the
         // save — the gate reports, the user decides.
+        const previous = decision.action === 'update' && existsSync(filePath) ? readFileSync(filePath) : null;
+        if (previous && !isUtf8(previous)) {
+            return { isError: true, content: [{ type: 'text' as const, text: `✗ Not saved. ${filePath} was left alone, because ${NOT_UTF8}` }] };
+        }
+        // A part this save leaves out stays as the file has it. The workspace does the same, and a local
+        // save used to delete it without a word (review of 2026-12-24).
+        const leftOut: string[] = [];
+        if (saveLocally && previous) {
+            const held = localIntentAsSpecInput(parseIntentMarkdown(previous.toString('utf8')));
+            const empty = (value: unknown): boolean => value == null || value === ''
+                || (typeof value === 'object' && Object.values(value as object).every(empty));
+            for (const [part, label] of OPTIONAL_PARTS) {
+                if (spec[part] !== undefined || empty(held[part])) continue;
+                spec = { ...spec, [part]: held[part] };
+                leftOut.push(label);
+            }
+        }
         const fields = toIntentFields(spec);
         // Choices are human judgments, never supplied by the agent's save payload. Preserve
         // them on local rewrites; connected updates must refresh them before any mutation.
@@ -2402,8 +2446,14 @@ async function performIntentSave(
         let keptDecisions: string[] = [];
         let keptAuthorContent: string[] = [];
         let droppedAuthorContent: string[] = [];
+        let lostText: { heading: string; text: string[] }[] = [];
         let keptFrontmatter: string[] = [];
+        let unlinkedEvidence: string[] = [];
         const removedFrontmatter = new Set<string>();
+        let quietlyRemoved: RemovedText[] = [];
+        let ticksCleared = false;
+        let backup: string | undefined;
+        let wrote = false;
 
         const writeSpecFile = (opts: { canonicalIntent?: Record<string, unknown>; canonicalId: string; specVersion?: string; sourceUrl?: string; origin?: string | null; authorization?: string | null; authorizationNote?: string | null; decisions?: PushDecision[]; repoBodyRevision?: string | null }) => {
             if (opts.canonicalIntent) {
@@ -2416,7 +2466,7 @@ async function performIntentSave(
             // hosted decision the supplied list left out is still in the record, so it stays here too.
             if (opts.decisions) fields.decisions = opts.decisions;
             const connected = !saveLocally;
-            const rendered = renderIntentFile({
+            const input: RenderIntentFileInput = {
                 fields,
                 id: opts.canonicalId,
                 version, status, created,
@@ -2447,14 +2497,32 @@ async function performIntentSave(
                 stampSyncedBody: connected,
                 keepAuthorFrontmatter: !connected,
                 previous: decision.action === 'update' && existsSync(filePath) ? readFileSync(filePath, 'utf-8') : null,
-            });
+            };
+            const rendered = renderIntentFile(input);
+            // Only the first write of a save replaces what the person had.
+            if (!wrote && input.previous) {
+                const quiet = quietLosses(input, localAsFields);
+                ticksCleared = quiet.ticks;
+                const named = new Set([...rendered.lost.map(({ heading }) => heading), ...rendered.dropped]);
+                quietlyRemoved = quiet.removed.filter(({ section }) => !named.has(section)).map(({ section, lines }) => ({
+                    section, lines: lines.filter(text => section !== 'Frontmatter' || !rendered.removedFrontmatter.some(key => text === key || text.startsWith(`${key.split(',')[0]}:`))),
+                })).filter(({ section, lines }) => section !== 'Frontmatter' || lines.length);
+            }
             verdict = rendered.verdict;
             keptAuthorContent = rendered.kept;
             droppedAuthorContent = rendered.dropped;
+            lostText = rendered.lost;
             keptFrontmatter = rendered.keptFrontmatter;
+            unlinkedEvidence = rendered.unlinkedEvidence;
             rendered.removedFrontmatter.forEach(key => removedFrontmatter.add(key));
             try {
-                replaceFile(filePath, rendered.content, { root: target.root });
+                if (wrote || retiredPath) replaceFile(filePath, rendered.content, { root: target.root });
+                else {
+                    const result = replaceWithBackup(filePath, rendered.content, target.root, { whole: decision.action !== 'update' });
+                    if (!result.ok) throw new Error(result.reason);
+                    backup = result.backup;
+                }
+                wrote = true;
             } catch (error) {
                 if (!connected) throw error;
                 throw new Error(`The workspace saved this spec, but ${filePath} was not updated: ${error instanceof Error ? error.message : String(error)} `
@@ -2562,7 +2630,8 @@ async function performIntentSave(
                         hostedContext = hosted.context;
                         return hosted;
                     },
-                }).catch((error): PullResult => ({ kind: 'failed', line: error instanceof Error ? error.message : String(error) }));
+                    // The save above kept the file it replaced. What this replaces is the save's own.
+                }, { write: (file, content) => replaceFile(file, content, { root: target.root }) }).catch((error): PullResult => ({ kind: 'failed', line: error instanceof Error ? error.message : String(error) }));
                 if (settled.kind === 'updated' || settled.kind === 'unchanged') {
                     const final = readIntentFile(filePath);
                     if (final) verdict = computeReadinessVerdict(final);
@@ -2641,6 +2710,17 @@ async function performIntentSave(
                 ...(droppedAuthorContent.includes('Scope')
                     ? ['', 'Removed the previous `## Scope` section, which was not in effect: the frontmatter `scope` was. If the section held a limit you meant, add it to the scope.']
                     : []),
+                ...(lostText.length
+                    ? ['', `Removed from the file, because no spec field holds it${saveLocally ? ' and this save rewrote its section' : ''}. If any of it is part of the spec, add it to its field:`,
+                        ...listRemoved(lostText.flatMap(({ heading, text }) => text.map(x => `## ${heading}: ${x}`)))]
+                    : []),
+                ...(quietlyRemoved.length
+                    ? ['', 'Also no longer in the file:', ...listRemoved(quietlyRemoved.flatMap(({ section, lines }) => (lines.length ? lines.map(x => `${sectionLabel(section)}: ${x}`) : [`${sectionLabel(section)} (heading)`])))]
+                    : []),
+                ...(ticksCleared ? ['', 'Ticked checkboxes were cleared. The spec has no field for them.'] : []),
+                ...(leftOut.length
+                    ? ['', `Kept as the file had them, because this save left them out: ${leftOut.join(', ')}. To remove one, send it empty.`]
+                    : []),
                 ...(lostMeasurements.length
                     ? ['', 'Measurement recipes removed, because no outcome has this text any more. Send the recipe with the reworded outcome to keep it:', ...lostMeasurements.map(x => `  - ${x.slice(0, 80)}`)]
                     : []),
@@ -2648,15 +2728,18 @@ async function performIntentSave(
                     ? ['', `${unreadableRecipes} measurement ${unreadableRecipes === 1 ? 'recipe' : 'recipes'} in the previous file could not be read, so this save removed ${unreadableRecipes === 1 ? 'it' : 'them'}. Send a complete recipe with its outcome to record it again.`]
                     : []),
                 ...(keptFrontmatter.length
-                    ? ['', 'Frontmatter kept from the file, unchanged:', ...keptFrontmatter.map(x => `  - ${JSON.stringify(x.slice(0, 80))}`),
-                        ...(keptFrontmatter.includes('evidence') ? ['Evidence anchors point at list positions. If this save reordered, added or removed items, check that they still match.'] : [])]
+                    ? ['', 'Frontmatter kept from the file:', ...keptFrontmatter.map(x => `  - ${JSON.stringify(x.slice(0, 80))}`)]
+                    : []),
+                ...(unlinkedEvidence.length
+                    ? ['', 'Evidence kept, but its link to an item was removed, because no single item has the text it pointed at any more. Ask the person which item it supports before linking it again:', ...unlinkedEvidence.map(x => `  - ${x}`)]
                     : []),
                 ...(removedFrontmatter.size
                     ? ['', saveLocally
-                        ? 'Frontmatter removed, because it would override or contradict what this save wrote:'
+                        ? 'Frontmatter removed, because the new file has no place for it or it would contradict what this save wrote:'
                         : 'Frontmatter removed, because the workspace record does not hold it:',
                     ...[...removedFrontmatter].map(x => `  - ${JSON.stringify(x.slice(0, 80))}`)]
                     : []),
+                ...(backup ? ['', `The previous ${basename(filePath)} is saved at ${backup}.`] : []),
                 '',
                 ...(!hasOpenChoices ? readinessNote : []),
                 // Offer adoption when ready for team review. Local drafts already carry the command above.
@@ -2989,7 +3072,7 @@ server.registerTool(
         } else {
             const writeResult = writeConfirmationRecord({
                 read: () => readFileSync(filePath, 'utf-8'),
-                write: (content) => replaceFile(filePath, content, { root: 'error' in target ? process.cwd() : target.root }),
+                write: (content) => { writeBackedUp(filePath, content, 'error' in target ? process.cwd() : target.root); },
                 dimension,
                 record: record as Record<string, unknown>,
                 anchor,
@@ -3158,21 +3241,21 @@ server.registerTool(
         if (format === 'cursorrules') {
             const content = formatCursorRules(fields);
             const filePath = resolveWriteWithinProject(path || '.cursorrules');
-            replaceFile(filePath, content, { root: process.cwd() });
+            const saved = writeBackedUp(filePath, content, process.cwd(), true);
             return {
                 content: [{
                     type: 'text' as const,
-                    text: `✓ Exported .cursorrules to ${filePath}\n\nGrok Build (formerly Cursor) and other AI agents will now see this intent as their implementation context.`,
+                    text: `✓ Exported .cursorrules to ${filePath}\n\nGrok Build (formerly Cursor) and other AI agents will now see this intent as their implementation context.${saved}`,
                 }],
             };
         } else if (format === 'outcome-rubric') {
             const content = formatOutcomeRubric(fields);
             const filePath = resolveWriteWithinProject(path || 'outcome-rubric.md');
-            replaceFile(filePath, content, { root: process.cwd() });
+            const saved = writeBackedUp(filePath, content, process.cwd(), true);
             return {
                 content: [{
                     type: 'text' as const,
-                    text: `✓ Exported Outcomes rubric to ${filePath}\n\nPaste the Writer Description into the \`description\` field and the Grader Rubric into the \`rubric\` field of a Managed Agents \`user.define_outcome\` event. Docs: https://platform.claude.com/docs/en/managed-agents/define-outcomes`,
+                    text: `✓ Exported Outcomes rubric to ${filePath}\n\nPaste the Writer Description into the \`description\` field and the Grader Rubric into the \`rubric\` field of a Managed Agents \`user.define_outcome\` event. Docs: https://platform.claude.com/docs/en/managed-agents/define-outcomes${saved}`,
                 }],
             };
         } else {
@@ -3182,7 +3265,7 @@ server.registerTool(
             let existing = '';
             try { existing = readFileSync(filePath, 'utf-8'); } catch { /* file doesn't exist yet */ }
             const merged = mergePathmodeSection(existing, section);
-            if (merged.action !== 'unchanged') replaceFile(filePath, merged.content, { root: process.cwd() });
+            const saved = merged.action === 'unchanged' ? '' : writeBackedUp(filePath, merged.content, process.cwd());
             const audience = format === 'agents-md'
                 ? 'Codex, Grok Build (formerly Cursor), and other AGENTS.md-aware agents'
                 : 'Claude Code';
@@ -3191,7 +3274,7 @@ server.registerTool(
                     type: 'text' as const,
                     text: merged.action === 'unchanged'
                         ? `✓ ${filePath} already has this intent's context — no change.`
-                        : `✓ Exported ${defaultFile} section to ${filePath}\n\n${audience} will now see this intent as context in every conversation.`,
+                        : `✓ Exported ${defaultFile} section to ${filePath}\n\n${audience} will now see this intent as context in every conversation.${saved}`,
                 }],
             };
         }

@@ -1,14 +1,16 @@
 import { lstatSync, readFileSync } from 'fs';
+import path from 'path';
 import { writeEscapes } from './write-confinement';
 import type { ApiIntent } from './api-client';
 import { isAgentOriginated, isAuthorizedForAgent, type AgentAuthorizationInput } from '../../intentspec-format/agentAuthorization';
 import { intakeReviewPending } from '../../intentspec-format/intakeReview';
-import { carryAuthorContent } from './author-content';
+import { asWrittenNow, carryAuthorContent } from './author-content';
 import { renderConfirmationsSection, type IntentFields } from './intent-compiler';
-import { contentFingerprint, differingFieldLabels, fieldFingerprints, renderIntentFile, SYNCED_FIELD_LABELS } from './intent-file-writer';
+import { contentFingerprint, differingFieldLabels, fieldFingerprints, quietLosses, renderIntentFile, SYNCED_FIELD_LABELS, type RenderIntentFileInput } from './intent-file-writer';
 import { parseFrontmatter, parseIntentMarkdown, readIntentMetaFromContent, type LocalConfirmation, type LocalIntent } from './local-reader';
-import { replaceFile } from './replace-file';
+import { replaceWithBackup, writeRoot } from './replace-with-backup';
 import { isReadinessStamp } from './readiness';
+import { sectionLabel } from './removed-text';
 
 /**
  * Whether the intent.md an agent is about to build from is the revision a person authorized.
@@ -51,7 +53,7 @@ export function hostedFingerprint(record: ApiIntent): string {
 }
 
 /** The file's own parsed fields, in the shape the writer takes. */
-function localAsFields(intent: LocalIntent): IntentFields {
+export function localAsFields(intent: LocalIntent): IntentFields {
     const behavior = intent.implementationContext;
     return {
         id: intent.id,
@@ -124,15 +126,9 @@ function firstDifference(a: NumberedLine[], b: NumberedLine[]): number {
 export function unreviewedText(content: string, record: ApiIntent): UnreviewedText | null {
     let parsed: LocalIntent;
     try { parsed = parseIntentMarkdown(content); } catch { return { sections: [], line: 1 }; }
-    const meta = readIntentMetaFromContent(content);
     const held = hostedConfirmations(record);
     const heldKeys = new Set(held.map(confirmation => JSON.stringify(confirmation)));
-    const own = renderIntentFile({
-        fields: localAsFields(parsed), id: parsed.id, version: 1, status: 'draft',
-        origin: meta?.origin ?? null, authorization: meta?.authorization ?? null, authorizationNote: meta?.authorizationNote ?? null,
-        previous: content, keepAuthorContent: false,
-        confirmations: asRecords((parsed.confirmations ?? []).filter(confirmation => heldKeys.has(JSON.stringify(confirmation)))),
-    }).content;
+    const own = asOwnFields(content, parsed, (parsed.confirmations ?? []).filter(confirmation => heldKeys.has(JSON.stringify(confirmation))));
     const authorized = renderIntentFile({
         fields: hostedAsFields(record), id: record.id, version: 1, status: 'draft',
         origin: record.origin ?? null, authorization: record.authorization ?? null, authorizationNote: record.authorizationNote ?? null,
@@ -146,6 +142,33 @@ export function unreviewedText(content: string, record: ApiIntent): UnreviewedTe
     // Point at the first line with text, not the blank line before it.
     const start = lines.slice(at).find(l => l.text) ?? lines[at] ?? lines[lines.length - 1];
     return { sections: carryAuthorContent(content, own).carried, line: start?.line ?? 1 };
+}
+
+/** The file as this writer writes its own parsed fields: nothing in it but the fields. */
+function asOwnFields(content: string, parsed: LocalIntent, confirmations: LocalConfirmation[]): string {
+    const meta = readIntentMetaFromContent(content);
+    return renderIntentFile({
+        fields: localAsFields(parsed), id: parsed.id, version: 1, status: 'draft',
+        origin: meta?.origin ?? null, authorization: meta?.authorization ?? null, authorizationNote: meta?.authorizationNote ?? null,
+        previous: content, keepAuthorContent: false, confirmations: asRecords(confirmations),
+    }).content;
+}
+
+/**
+ * Whether the file is laid out in a way an earlier version wrote or read differently. `syncedBody` is a
+ * fingerprint of the fields as the version that synced the file read them, and nothing says which one
+ * that was. For such a file a mismatch can be that difference, so it must not be called an edit (review
+ * of 2026-12-24).
+ */
+function laidOutOtherwise(content: string): boolean {
+    const parsed = parseIntentMarkdown(content);
+    return firstDifference(bodyLines(content), bodyLines(asOwnFields(content, parsed, parsed.confirmations ?? []))) !== -1;
+}
+
+/** Whether the file holds the hosted body in the layout of an earlier writer. A pull then loses nothing. */
+function holdsBodyInOldLayout(content: string, record: ApiIntent): boolean {
+    const written = renderIntentFile({ fields: hostedAsFields(record), id: record.id, version: 1, status: 'draft' }).content;
+    return contentFingerprint(asWrittenNow(content, written)) === contentFingerprint(written);
 }
 
 const asRecords = (confirmations: LocalConfirmation[]) => confirmations as unknown as Record<string, unknown>[];
@@ -264,8 +287,9 @@ export type RevisionState =
     /** The file has not been edited since its last sync; the hosted body moved on. `awaitingApproval`:
      *  the hosted version waits for a person's verdict, so the listener, not a poll, is the next step. */
     | { kind: 'stale'; revision?: string | null; lastSynced?: string; hostedBuildable: boolean; awaitingApproval: boolean }
-    /** The file's managed fields changed since its last sync, and differ from the hosted body. */
-    | { kind: 'conflict'; revision?: string | null; lastSynced?: string }
+    /** The file's managed fields changed since its last sync, and differ from the hosted body.
+     *  `maybeOlder`: or an earlier version synced it and read it differently. */
+    | { kind: 'conflict'; revision?: string | null; lastSynced?: string; maybeOlder?: boolean }
     /** The file differs from the hosted body and carries no sync record to say why. */
     | { kind: 'unsynced'; revision?: string | null }
     | { kind: 'unknown'; reason: string };
@@ -284,7 +308,9 @@ export function assessRevision(content: string, hosted: ApiIntent | undefined, f
             : { kind: 'buildable', revision, authorized: needsAuthorization(hosted) };
     }
     if (!meta?.syncedBody) return { kind: 'unsynced', revision };
-    if (local !== meta.syncedBody) return { kind: 'conflict', revision, lastSynced: meta.repoBodyRevision };
+    if (local !== meta.syncedBody && !holdsBodyInOldLayout(content, hosted)) {
+        return { kind: 'conflict', revision, lastSynced: meta.repoBodyRevision, maybeOlder: laidOutOtherwise(content) };
+    }
     return { kind: 'stale', revision, lastSynced: meta.repoBodyRevision, hostedBuildable: buildable,
         awaitingApproval: !buildable && authorizationLabel(hosted) === 'pending' };
 }
@@ -342,6 +368,10 @@ export function revisionLine(state: RevisionState, file = 'intent.md', pullComma
                     ? `Do not build.${listen}`
                     : `Run "${pullCommand}" in this repository, then check again. Do not build.`);
         case 'conflict':
+            if (state.maybeOlder) {
+                return `Revision: ${file} does not match the workspace body (${ref(state.revision)}). It has local edits, or an earlier version of Pathmode synced it and read it differently. `
+                    + `CONFLICT. Save edits with intent_save. If there are none, run "${pullCommand} --discard-local", which keeps a copy of the file. Do not build until one of them happens.`;
+            }
             return `Revision: ${file} has local edits in its spec fields since it was last synced (${state.lastSynced ? short(state.lastSynced) : 'no revision recorded'}), and the workspace body is at ${ref(state.revision)}. `
                 + `CONFLICT. Save the edits with intent_save, or discard them with "${pullCommand} --discard-local". Do not build until one of them happens.`;
         case 'unsynced':
@@ -375,6 +405,10 @@ export type PullResult =
         unreviewed?: UnreviewedText | null;
         /** Dimensions whose confirmation in the file the workspace does not hold, so it was replaced. */
         replacedConfirmations?: string[];
+        /** What the pull took out that no spec field holds, by section. Never the text (unreviewedText). */
+        removedFrom?: string[];
+        /** Where the previous file is saved. */
+        backup?: string;
     }
     | { kind: 'conflict' | 'unsynced' | 'failed'; revision?: string | null; hosted?: ApiIntent; line: string };
 
@@ -415,9 +449,13 @@ export async function pullIntentFile(options: {
     keepVersion?: boolean;
     /** The repository the write must stay inside (write-confinement.ts). Callers that know it pass it. */
     root?: string;
-}, deps: { read?: (file: string) => string; write?: (file: string, content: string) => void } = {}): Promise<PullResult> {
+}, deps: { read?: (file: string) => string; write?: (file: string, content: string) => string | void } = {}): Promise<PullResult> {
     const read = deps.read ?? ((file: string) => readFileSync(file, 'utf-8'));
-    const write = deps.write ?? ((file: string, content: string) => replaceFile(file, content, { root: options.root }));
+    const write = deps.write ?? ((file: string, content: string) => {
+        const result = replaceWithBackup(file, content, options.root ?? writeRoot(path.dirname(path.resolve(file))));
+        if (!result.ok) throw new Error(result.reason);
+        return result.backup;
+    });
     const command = options.pullCommand ?? PULL_COMMAND;
     const name = options.label ?? options.file;
     // adopt and intent_save refuse a symbolic-link intent.md; the pull must too, or
@@ -450,7 +488,10 @@ export async function pullIntentFile(options: {
         if (!meta.syncedBody) {
             return { kind: 'unsynced', revision, hosted, line: `${name} carries no sync record, so its local edits cannot be told apart from an old copy. Nothing was changed. Save it with intent_save, or replace it with "${command} --discard-local".` };
         }
-        if (local !== meta.syncedBody) {
+        if (local !== meta.syncedBody && !holdsBodyInOldLayout(before, hosted)) {
+            if (laidOutOtherwise(before)) {
+                return { kind: 'conflict', revision, hosted, line: `${name} does not match what was last synced (${meta.repoBodyRevision ? short(meta.repoBodyRevision) : 'no revision recorded'}). It has local edits, or an earlier version of Pathmode synced it and read it differently. Nothing was changed. Save edits with intent_save. If there are none, run "${command} --discard-local", which keeps a copy of the file.` };
+            }
             return { kind: 'conflict', revision, hosted, line: `${name} has local edits in its spec fields since it was last synced (${meta.repoBodyRevision ? short(meta.repoBodyRevision) : 'no revision recorded'}). Nothing was changed. Save the edits with intent_save, or discard them with "${command} --discard-local".` };
         }
     }
@@ -459,7 +500,7 @@ export async function pullIntentFile(options: {
     // there), so a pull brings them like any field. A server that does not send them says nothing
     // about the file's own: a plain pull then keeps those, reported as unreviewed.
     const confirmations = options.discardLocal || Array.isArray(hosted.confirmations) ? hostedConfirmations(hosted) : undefined;
-    const rendered = renderIntentFile({
+    const input: RenderIntentFileInput = {
         fields: hostedAsFields(hosted),
         id,
         version: bodyMatches || options.keepVersion ? meta.version : meta.version + 1,
@@ -476,7 +517,16 @@ export async function pullIntentFile(options: {
         // --discard-local means "the workspace body and nothing else": author notes go too (M1).
         keepAuthorContent: !options.discardLocal,
         ...(confirmations ? { confirmations: asRecords(confirmations) } : {}),
-    });
+    };
+    const rendered = renderIntentFile(input);
+    // A pull brings the workspace's fields. Text somebody typed where no field reads it, a numbered limit
+    // under the constraints for one, is not the workspace's to replace: it used to go, and the listener
+    // then told the agent to build (review of 2026-12-24).
+    const typed = options.discardLocal ? [] : [...new Set([...rendered.lost.map(({ heading }) => heading), ...rendered.dropped])];
+    if (typed.length) {
+        return { kind: 'conflict', revision, hosted, line: `${name} holds text that no spec field reads, in ${typed.map(heading => `## ${heading}`).join(', ')}, and a pull would delete it. Nothing was changed. `
+            + `If it belongs to the spec, make each limit a list item that starts with "-" and save the file with intent_save. If it is a note, move it to a section of its own. Or run "${command} --discard-local", which keeps a copy of the file.` };
+    }
     const label = stateLabel(hosted);
     const remaining = unreviewedText(rendered.content, hosted);
     const stillHolds = remaining
@@ -488,6 +538,12 @@ export async function pullIntentFile(options: {
             line: `${name} already matches ${ref(revision)} (${label}).${stillHolds}` };
     }
     const removed = options.discardLocal ? unreviewedText(before, hosted) : null;
+    // Named by section only, like describeUnreviewed. --discard-local reports it through `removed`.
+    const quiet = options.discardLocal ? { removed: [], ticks: false } : quietLosses(input, localAsFields);
+    const lostFrom = options.discardLocal ? [] : [...new Set([
+        ...(rendered.removedFrontmatter.length ? ['the frontmatter'] : []),
+        ...quiet.removed.map(({ section }) => sectionLabel(section)),
+    ])];
     const kept = new Set((confirmations ?? []).map(confirmation => JSON.stringify(confirmation)));
     const dropped = confirmations && !options.discardLocal
         ? (parseIntentMarkdown(before).confirmations ?? []).filter(confirmation => !kept.has(JSON.stringify(confirmation))).map(({ dimension }) => dimension)
@@ -513,16 +569,20 @@ export async function pullIntentFile(options: {
     const replaced = edited && !meta.syncedFields ? changed : [];
     const late = writeRefusal(options.file, options.root);
     if (late) return { kind: 'failed', revision, hosted, line: `${name} was not changed: ${late}` };
-    try { write(options.file, rendered.content); } catch (error) {
+    let backup: string | undefined;
+    try { backup = write(options.file, rendered.content) || undefined; } catch (error) {
         return { kind: 'failed', revision, hosted, line: `${name} could not be written (${error instanceof Error ? error.message : String(error)}).` };
     }
     return {
-        kind: 'updated', revision, hosted, discarded, replaced, changed, unreviewed: remaining, replacedConfirmations: dropped,
+        kind: 'updated', revision, hosted, discarded, replaced, changed, unreviewed: remaining, replacedConfirmations: dropped, removedFrom: lostFrom, ...(backup ? { backup } : {}),
         line: `${name} updated to ${ref(revision)} (${label}).`
             + (discarded.length ? ` Discarded local edits in: ${discarded.join(', ')}.` : '')
             + (replaced.length ? ` Replaced with the workspace version, with no record of which were local edits: ${replaced.join(', ')}.` : '')
             + (dropped.length ? ` Replaced the file's confirmation of ${dropped.join(' and ')}: the workspace does not hold it.` : '')
+            + (lostFrom.length ? ` Removed text that no spec field holds and the workspace does not have, from: ${lostFrom.join(', ')}.` : '')
+            + (quiet.ticks ? ' Ticked checkboxes were cleared: the workspace does not hold them.' : '')
             + (removed ? ` Removed text the person did not authorize (${describeUnreviewed(removed)}).` : '')
+            + (backup ? ` The previous file is saved at ${backup}.` : '')
             + stillHolds,
     };
 }

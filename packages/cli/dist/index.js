@@ -2,6 +2,4132 @@
 /******/ (() => { // webpackBootstrap
 /******/ 	var __webpack_modules__ = ({
 
+/***/ 9664:
+/***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
+
+"use strict";
+
+
+const loader = __nccwpck_require__(4401)
+const dumper = __nccwpck_require__(3935)
+
+function renamed (from, to) {
+  return function () {
+    throw new Error('Function yaml.' + from + ' is removed in js-yaml 4. ' +
+      'Use yaml.' + to + ' instead, which is now safe by default.')
+  }
+}
+
+module.exports.Type = __nccwpck_require__(7978)
+module.exports.Schema = __nccwpck_require__(5341)
+module.exports.FAILSAFE_SCHEMA = __nccwpck_require__(1425)
+module.exports.JSON_SCHEMA = __nccwpck_require__(9694)
+module.exports.CORE_SCHEMA = __nccwpck_require__(3451)
+module.exports.DEFAULT_SCHEMA = __nccwpck_require__(1535)
+module.exports.load = loader.load
+module.exports.loadAll = loader.loadAll
+module.exports.dump = dumper.dump
+module.exports.YAMLException = __nccwpck_require__(8621)
+
+// Re-export all types in case user wants to create custom schema
+module.exports.types = {
+  binary: __nccwpck_require__(7192),
+  float: __nccwpck_require__(815),
+  map: __nccwpck_require__(7435),
+  null: __nccwpck_require__(5056),
+  pairs: __nccwpck_require__(7544),
+  set: __nccwpck_require__(2165),
+  timestamp: __nccwpck_require__(7477),
+  bool: __nccwpck_require__(1353),
+  int: __nccwpck_require__(1792),
+  merge: __nccwpck_require__(1645),
+  omap: __nccwpck_require__(4044),
+  seq: __nccwpck_require__(3674),
+  str: __nccwpck_require__(1438)
+}
+
+// Removed functions from JS-YAML 3.0.x
+module.exports.safeLoad = renamed('safeLoad', 'load')
+module.exports.safeLoadAll = renamed('safeLoadAll', 'loadAll')
+module.exports.safeDump = renamed('safeDump', 'dump')
+
+
+/***/ }),
+
+/***/ 55:
+/***/ ((module) => {
+
+"use strict";
+
+
+function isNothing (subject) {
+  return (typeof subject === 'undefined') || (subject === null)
+}
+
+function isObject (subject) {
+  return (typeof subject === 'object') && (subject !== null)
+}
+
+function toArray (sequence) {
+  if (Array.isArray(sequence)) return sequence
+  else if (isNothing(sequence)) return []
+
+  return [sequence]
+}
+
+function extend (target, source) {
+  if (source) {
+    const sourceKeys = Object.keys(source)
+
+    for (let index = 0, length = sourceKeys.length; index < length; index += 1) {
+      const key = sourceKeys[index]
+      target[key] = source[key]
+    }
+  }
+
+  return target
+}
+
+function repeat (string, count) {
+  let result = ''
+
+  for (let cycle = 0; cycle < count; cycle += 1) {
+    result += string
+  }
+
+  return result
+}
+
+function isNegativeZero (number) {
+  return (number === 0) && (Number.NEGATIVE_INFINITY === 1 / number)
+}
+
+module.exports.isNothing = isNothing
+module.exports.isObject = isObject
+module.exports.toArray = toArray
+module.exports.repeat = repeat
+module.exports.isNegativeZero = isNegativeZero
+module.exports.extend = extend
+
+
+/***/ }),
+
+/***/ 3935:
+/***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
+
+"use strict";
+
+
+const common = __nccwpck_require__(55)
+const YAMLException = __nccwpck_require__(8621)
+const DEFAULT_SCHEMA = __nccwpck_require__(1535)
+
+const _toString = Object.prototype.toString
+const _hasOwnProperty = Object.prototype.hasOwnProperty
+
+const CHAR_BOM = 0xFEFF
+const CHAR_TAB = 0x09 /* Tab */
+const CHAR_LINE_FEED = 0x0A /* LF */
+const CHAR_CARRIAGE_RETURN = 0x0D /* CR */
+const CHAR_SPACE = 0x20 /* Space */
+const CHAR_EXCLAMATION = 0x21 /* ! */
+const CHAR_DOUBLE_QUOTE = 0x22 /* " */
+const CHAR_SHARP = 0x23 /* # */
+const CHAR_PERCENT = 0x25 /* % */
+const CHAR_AMPERSAND = 0x26 /* & */
+const CHAR_SINGLE_QUOTE = 0x27 /* ' */
+const CHAR_ASTERISK = 0x2A /* * */
+const CHAR_COMMA = 0x2C /* , */
+const CHAR_MINUS = 0x2D /* - */
+const CHAR_COLON = 0x3A /* : */
+const CHAR_EQUALS = 0x3D /* = */
+const CHAR_GREATER_THAN = 0x3E /* > */
+const CHAR_QUESTION = 0x3F /* ? */
+const CHAR_COMMERCIAL_AT = 0x40 /* @ */
+const CHAR_LEFT_SQUARE_BRACKET = 0x5B /* [ */
+const CHAR_RIGHT_SQUARE_BRACKET = 0x5D /* ] */
+const CHAR_GRAVE_ACCENT = 0x60 /* ` */
+const CHAR_LEFT_CURLY_BRACKET = 0x7B /* { */
+const CHAR_VERTICAL_LINE = 0x7C /* | */
+const CHAR_RIGHT_CURLY_BRACKET = 0x7D /* } */
+
+const ESCAPE_SEQUENCES = {}
+
+ESCAPE_SEQUENCES[0x00] = '\\0'
+ESCAPE_SEQUENCES[0x07] = '\\a'
+ESCAPE_SEQUENCES[0x08] = '\\b'
+ESCAPE_SEQUENCES[0x09] = '\\t'
+ESCAPE_SEQUENCES[0x0A] = '\\n'
+ESCAPE_SEQUENCES[0x0B] = '\\v'
+ESCAPE_SEQUENCES[0x0C] = '\\f'
+ESCAPE_SEQUENCES[0x0D] = '\\r'
+ESCAPE_SEQUENCES[0x1B] = '\\e'
+ESCAPE_SEQUENCES[0x22] = '\\"'
+ESCAPE_SEQUENCES[0x5C] = '\\\\'
+ESCAPE_SEQUENCES[0x85] = '\\N'
+ESCAPE_SEQUENCES[0xA0] = '\\_'
+ESCAPE_SEQUENCES[0x2028] = '\\L'
+ESCAPE_SEQUENCES[0x2029] = '\\P'
+
+const DEPRECATED_BOOLEANS_SYNTAX = [
+  'y', 'Y', 'yes', 'Yes', 'YES', 'on', 'On', 'ON',
+  'n', 'N', 'no', 'No', 'NO', 'off', 'Off', 'OFF'
+]
+
+const DEPRECATED_BASE60_SYNTAX = /^[-+]?[0-9_]+(?::[0-9_]+)+(?:\.[0-9_]*)?$/
+
+function compileStyleMap (schema, map) {
+  if (map === null) return {}
+
+  const result = {}
+  const keys = Object.keys(map)
+
+  for (let index = 0, length = keys.length; index < length; index += 1) {
+    let tag = keys[index]
+    let style = String(map[tag])
+
+    if (tag.slice(0, 2) === '!!') {
+      tag = 'tag:yaml.org,2002:' + tag.slice(2)
+    }
+    const type = schema.compiledTypeMap['fallback'][tag]
+
+    if (type && _hasOwnProperty.call(type.styleAliases, style)) {
+      style = type.styleAliases[style]
+    }
+
+    result[tag] = style
+  }
+
+  return result
+}
+
+function encodeHex (character) {
+  let handle
+  let length
+
+  const string = character.toString(16).toUpperCase()
+
+  if (character <= 0xFF) {
+    handle = 'x'
+    length = 2
+  } else if (character <= 0xFFFF) {
+    handle = 'u'
+    length = 4
+  } else if (character <= 0xFFFFFFFF) {
+    handle = 'U'
+    length = 8
+  } else {
+    throw new YAMLException('code point within a string may not be greater than 0xFFFFFFFF')
+  }
+
+  return '\\' + handle + common.repeat('0', length - string.length) + string
+}
+
+const QUOTING_TYPE_SINGLE = 1
+const QUOTING_TYPE_DOUBLE = 2
+
+function State (options) {
+  this.schema = options['schema'] || DEFAULT_SCHEMA
+  this.indent = Math.max(1, (options['indent'] || 2))
+  this.noArrayIndent = options['noArrayIndent'] || false
+  this.skipInvalid = options['skipInvalid'] || false
+  this.flowLevel = (common.isNothing(options['flowLevel']) ? -1 : options['flowLevel'])
+  this.styleMap = compileStyleMap(this.schema, options['styles'] || null)
+  this.sortKeys = options['sortKeys'] || false
+  this.lineWidth = options['lineWidth'] || 80
+  this.noRefs = options['noRefs'] || false
+  this.noCompatMode = options['noCompatMode'] || false
+  this.condenseFlow = options['condenseFlow'] || false
+  this.quotingType = options['quotingType'] === '"' ? QUOTING_TYPE_DOUBLE : QUOTING_TYPE_SINGLE
+  this.forceQuotes = options['forceQuotes'] || false
+  this.replacer = typeof options['replacer'] === 'function' ? options['replacer'] : null
+
+  this.implicitTypes = this.schema.compiledImplicit
+  this.explicitTypes = this.schema.compiledExplicit
+
+  this.tag = null
+  this.result = ''
+
+  this.duplicates = []
+  this.usedDuplicates = null
+}
+
+// Indents every line in a string. Empty lines (\n only) are not indented.
+function indentString (string, spaces) {
+  const ind = common.repeat(' ', spaces)
+  let position = 0
+  let result = ''
+  const length = string.length
+
+  while (position < length) {
+    let line
+    const next = string.indexOf('\n', position)
+    if (next === -1) {
+      line = string.slice(position)
+      position = length
+    } else {
+      line = string.slice(position, next + 1)
+      position = next + 1
+    }
+
+    if (line.length && line !== '\n') result += ind
+
+    result += line
+  }
+
+  return result
+}
+
+function generateNextLine (state, level) {
+  return '\n' + common.repeat(' ', state.indent * level)
+}
+
+function testImplicitResolving (state, str) {
+  for (let index = 0, length = state.implicitTypes.length; index < length; index += 1) {
+    const type = state.implicitTypes[index]
+
+    if (type.resolve(str)) {
+      return true
+    }
+  }
+
+  return false
+}
+
+// [33] s-white ::= s-space | s-tab
+function isWhitespace (c) {
+  return c === CHAR_SPACE || c === CHAR_TAB
+}
+
+// Returns true if the character can be printed without escaping.
+// From YAML 1.2: "any allowed characters known to be non-printable
+// should also be escaped. [However,] This isn’t mandatory"
+// Derived from nb-char - \t - #x85 - #xA0 - #x2028 - #x2029.
+function isPrintable (c) {
+  return (c >= 0x00020 && c <= 0x00007E) ||
+    ((c >= 0x000A1 && c <= 0x00D7FF) && c !== 0x2028 && c !== 0x2029) ||
+    ((c >= 0x0E000 && c <= 0x00FFFD) && c !== CHAR_BOM) ||
+    (c >= 0x10000 && c <= 0x10FFFF)
+}
+
+// [34] ns-char ::= nb-char - s-white
+// [27] nb-char ::= c-printable - b-char - c-byte-order-mark
+// [26] b-char  ::= b-line-feed | b-carriage-return
+// Including s-white (for some reason, examples doesn't match specs in this aspect)
+// ns-char ::= c-printable - b-line-feed - b-carriage-return - c-byte-order-mark
+function isNsCharOrWhitespace (c) {
+  return isPrintable(c) &&
+    c !== CHAR_BOM &&
+    // - b-char
+    c !== CHAR_CARRIAGE_RETURN &&
+    c !== CHAR_LINE_FEED
+}
+
+// [127]  ns-plain-safe(c) ::= c = flow-out  ⇒ ns-plain-safe-out
+//                             c = flow-in   ⇒ ns-plain-safe-in
+//                             c = block-key ⇒ ns-plain-safe-out
+//                             c = flow-key  ⇒ ns-plain-safe-in
+// [128] ns-plain-safe-out ::= ns-char
+// [129]  ns-plain-safe-in ::= ns-char - c-flow-indicator
+// [130]  ns-plain-char(c) ::=  ( ns-plain-safe(c) - “:” - “#” )
+//                            | ( /* An ns-char preceding */ “#” )
+//                            | ( “:” /* Followed by an ns-plain-safe(c) */ )
+function isPlainSafe (c, prev, inblock) {
+  const cIsNsCharOrWhitespace = isNsCharOrWhitespace(c)
+  const cIsNsChar = cIsNsCharOrWhitespace && !isWhitespace(c)
+  return (
+    (
+      // ns-plain-safe
+      inblock // c = flow-in
+        ? cIsNsCharOrWhitespace
+        : cIsNsCharOrWhitespace &&
+          // - c-flow-indicator
+          c !== CHAR_COMMA &&
+          c !== CHAR_LEFT_SQUARE_BRACKET &&
+          c !== CHAR_RIGHT_SQUARE_BRACKET &&
+          c !== CHAR_LEFT_CURLY_BRACKET &&
+          c !== CHAR_RIGHT_CURLY_BRACKET
+    ) &&
+    // ns-plain-char
+    c !== CHAR_SHARP && // false on '#'
+    !(prev === CHAR_COLON && !cIsNsChar)
+  ) || // false on ': '
+  (isNsCharOrWhitespace(prev) && !isWhitespace(prev) && c === CHAR_SHARP) || // change to true on '[^ ]#'
+  (prev === CHAR_COLON && cIsNsChar) // change to true on ':[^ ]'
+}
+
+// Simplified test for values allowed as the first character in plain style.
+function isPlainSafeFirst (c) {
+  // Uses a subset of ns-char - c-indicator
+  // where ns-char = nb-char - s-white.
+  // No support of ( ( “?” | “:” | “-” ) /* Followed by an ns-plain-safe(c)) */ ) part
+  return isPrintable(c) &&
+    c !== CHAR_BOM &&
+    !isWhitespace(c) && // - s-white
+    // - (c-indicator ::=
+    // “-” | “?” | “:” | “,” | “[” | “]” | “{” | “}”
+    c !== CHAR_MINUS &&
+    c !== CHAR_QUESTION &&
+    c !== CHAR_COLON &&
+    c !== CHAR_COMMA &&
+    c !== CHAR_LEFT_SQUARE_BRACKET &&
+    c !== CHAR_RIGHT_SQUARE_BRACKET &&
+    c !== CHAR_LEFT_CURLY_BRACKET &&
+    c !== CHAR_RIGHT_CURLY_BRACKET &&
+    // | “#” | “&” | “*” | “!” | “|” | “=” | “>” | “'” | “"”
+    c !== CHAR_SHARP &&
+    c !== CHAR_AMPERSAND &&
+    c !== CHAR_ASTERISK &&
+    c !== CHAR_EXCLAMATION &&
+    c !== CHAR_VERTICAL_LINE &&
+    c !== CHAR_EQUALS &&
+    c !== CHAR_GREATER_THAN &&
+    c !== CHAR_SINGLE_QUOTE &&
+    c !== CHAR_DOUBLE_QUOTE &&
+    // | “%” | “@” | “`”)
+    c !== CHAR_PERCENT &&
+    c !== CHAR_COMMERCIAL_AT &&
+    c !== CHAR_GRAVE_ACCENT
+}
+
+// Simplified test for values allowed as the last character in plain style.
+function isPlainSafeLast (c) {
+  // just not whitespace or colon, it will be checked to be plain character later
+  return !isWhitespace(c) && c !== CHAR_COLON
+}
+
+// Same as 'string'.codePointAt(pos), but works in older browsers.
+function codePointAt (string, pos) {
+  const first = string.charCodeAt(pos)
+  let second
+
+  if (first >= 0xD800 && first <= 0xDBFF && pos + 1 < string.length) {
+    second = string.charCodeAt(pos + 1)
+    if (second >= 0xDC00 && second <= 0xDFFF) {
+      // https://mathiasbynens.be/notes/javascript-encoding#surrogate-formulae
+      return (first - 0xD800) * 0x400 + second - 0xDC00 + 0x10000
+    }
+  }
+  return first
+}
+
+// Determines whether block indentation indicator is required.
+function needIndentIndicator (string) {
+  const leadingSpaceRe = /^\n* /
+  return leadingSpaceRe.test(string)
+}
+
+const STYLE_PLAIN = 1
+const STYLE_SINGLE = 2
+const STYLE_LITERAL = 3
+const STYLE_FOLDED = 4
+const STYLE_DOUBLE = 5
+
+// Determines which scalar styles are possible and returns the preferred style.
+// lineWidth = -1 => no limit.
+// Pre-conditions: str.length > 0.
+// Post-conditions:
+//    STYLE_PLAIN or STYLE_SINGLE => no \n are in the string.
+//    STYLE_LITERAL => no lines are suitable for folding (or lineWidth is -1).
+//    STYLE_FOLDED => a line > lineWidth and can be folded (and lineWidth != -1).
+function chooseScalarStyle (string, singleLineOnly, indentPerLevel, lineWidth,
+  testAmbiguousType, quotingType, forceQuotes, inblock) {
+  let i
+  let char = 0
+  let prevChar = null
+  let hasLineBreak = false
+  let hasFoldableLine = false // only checked if shouldTrackWidth
+  const shouldTrackWidth = lineWidth !== -1
+  let previousLineBreak = -1 // count the first line correctly
+  let plain = isPlainSafeFirst(codePointAt(string, 0)) &&
+    isPlainSafeLast(codePointAt(string, string.length - 1))
+
+  if (singleLineOnly || forceQuotes) {
+    // Case: no block styles.
+    // Check for disallowed characters to rule out plain and single.
+    for (i = 0; i < string.length; char >= 0x10000 ? i += 2 : i++) {
+      char = codePointAt(string, i)
+      if (!isPrintable(char)) {
+        return STYLE_DOUBLE
+      }
+      plain = plain && isPlainSafe(char, prevChar, inblock)
+      prevChar = char
+    }
+  } else {
+    // Case: block styles permitted.
+    for (i = 0; i < string.length; char >= 0x10000 ? i += 2 : i++) {
+      char = codePointAt(string, i)
+      if (char === CHAR_LINE_FEED) {
+        hasLineBreak = true
+        // Check if any line can be folded.
+        if (shouldTrackWidth) {
+          hasFoldableLine = hasFoldableLine ||
+            // Foldable line = too long, and not more-indented.
+            (i - previousLineBreak - 1 > lineWidth &&
+             string[previousLineBreak + 1] !== ' ')
+          previousLineBreak = i
+        }
+      } else if (!isPrintable(char)) {
+        return STYLE_DOUBLE
+      }
+      plain = plain && isPlainSafe(char, prevChar, inblock)
+      prevChar = char
+    }
+    // in case the end is missing a \n
+    hasFoldableLine = hasFoldableLine || (shouldTrackWidth &&
+      (i - previousLineBreak - 1 > lineWidth &&
+       string[previousLineBreak + 1] !== ' '))
+  }
+  // Although every style can represent \n without escaping, prefer block styles
+  // for multiline, since they're more readable and they don't add empty lines.
+  // Also prefer folding a super-long line.
+  if (!hasLineBreak && !hasFoldableLine) {
+    // Strings interpretable as another type have to be quoted;
+    // e.g. the string 'true' vs. the boolean true.
+    if (plain && !forceQuotes && !testAmbiguousType(string)) {
+      return STYLE_PLAIN
+    }
+    return quotingType === QUOTING_TYPE_DOUBLE ? STYLE_DOUBLE : STYLE_SINGLE
+  }
+  // Edge case: block indentation indicator can only have one digit.
+  if (indentPerLevel > 9 && needIndentIndicator(string)) {
+    return STYLE_DOUBLE
+  }
+  // At this point we know block styles are valid.
+  // Prefer literal style unless we want to fold.
+  if (!forceQuotes) {
+    return hasFoldableLine ? STYLE_FOLDED : STYLE_LITERAL
+  }
+  return quotingType === QUOTING_TYPE_DOUBLE ? STYLE_DOUBLE : STYLE_SINGLE
+}
+
+// Note: line breaking/folding is implemented for only the folded style.
+// NB. We drop the last trailing newline (if any) of a returned block scalar
+//  since the dumper adds its own newline. This always works:
+//    • No ending newline => unaffected; already using strip "-" chomping.
+//    • Ending newline    => removed then restored.
+//  Importantly, this keeps the "+" chomp indicator from gaining an extra line.
+function writeScalar (state, string, level, iskey, inblock) {
+  state.dump = (function () {
+    if (string.length === 0) {
+      return state.quotingType === QUOTING_TYPE_DOUBLE ? '""' : "''"
+    }
+    if (!state.noCompatMode) {
+      if (DEPRECATED_BOOLEANS_SYNTAX.indexOf(string) !== -1 || DEPRECATED_BASE60_SYNTAX.test(string)) {
+        return state.quotingType === QUOTING_TYPE_DOUBLE ? ('"' + string + '"') : ("'" + string + "'")
+      }
+    }
+
+    const indent = state.indent * Math.max(1, level) // no 0-indent scalars
+    // As indentation gets deeper, let the width decrease monotonically
+    // to the lower bound min(state.lineWidth, 40).
+    // Note that this implies
+    //  state.lineWidth ≤ 40 + state.indent: width is fixed at the lower bound.
+    //  state.lineWidth > 40 + state.indent: width decreases until the lower bound.
+    // This behaves better than a constant minimum width which disallows narrower options,
+    // or an indent threshold which causes the width to suddenly increase.
+    const lineWidth = (state.lineWidth === -1)
+      ? -1
+      : Math.max(Math.min(state.lineWidth, 40), state.lineWidth - indent)
+
+    // Without knowing if keys are implicit/explicit, assume implicit for safety.
+    const singleLineOnly = iskey ||
+      // No block styles in flow mode.
+      (state.flowLevel > -1 && level >= state.flowLevel)
+    function testAmbiguity (string) {
+      return testImplicitResolving(state, string)
+    }
+
+    switch (chooseScalarStyle(string, singleLineOnly, state.indent, lineWidth,
+      testAmbiguity, state.quotingType, state.forceQuotes && !iskey, inblock)) {
+      case STYLE_PLAIN:
+        return string
+      case STYLE_SINGLE:
+        return "'" + string.replace(/'/g, "''") + "'"
+      case STYLE_LITERAL:
+        return '|' + blockHeader(string, state.indent) +
+          dropEndingNewline(indentString(string, indent))
+      case STYLE_FOLDED:
+        return '>' + blockHeader(string, state.indent) +
+          dropEndingNewline(indentString(foldString(string, lineWidth), indent))
+      case STYLE_DOUBLE:
+        return '"' + escapeString(string, lineWidth) + '"'
+      default:
+        throw new YAMLException('impossible error: invalid scalar style')
+    }
+  }())
+}
+
+// Pre-conditions: string is valid for a block scalar, 1 <= indentPerLevel <= 9.
+function blockHeader (string, indentPerLevel) {
+  const indentIndicator = needIndentIndicator(string) ? String(indentPerLevel) : ''
+
+  // note the special case: the string '\n' counts as a "trailing" empty line.
+  const clip = string[string.length - 1] === '\n'
+  const keep = clip && (string[string.length - 2] === '\n' || string === '\n')
+  const chomp = keep ? '+' : (clip ? '' : '-')
+
+  return indentIndicator + chomp + '\n'
+}
+
+// (See the note for writeScalar.)
+function dropEndingNewline (string) {
+  return string[string.length - 1] === '\n' ? string.slice(0, -1) : string
+}
+
+// Note: a long line without a suitable break point will exceed the width limit.
+// Pre-conditions: every char in str isPrintable, str.length > 0, width > 0.
+function foldString (string, width) {
+  // In folded style, $k$ consecutive newlines output as $k+1$ newlines—
+  // unless they're before or after a more-indented line, or at the very
+  // beginning or end, in which case $k$ maps to $k$.
+  // Therefore, parse each chunk as newline(s) followed by a content line.
+  const lineRe = /(\n+)([^\n]*)/g
+
+  // first line (possibly an empty line)
+  let result = (function () {
+    let nextLF = string.indexOf('\n')
+    nextLF = nextLF !== -1 ? nextLF : string.length
+    lineRe.lastIndex = nextLF
+    return foldLine(string.slice(0, nextLF), width)
+  }())
+  // If we haven't reached the first content line yet, don't add an extra \n.
+  let prevMoreIndented = string[0] === '\n' || string[0] === ' '
+  let moreIndented
+
+  // rest of the lines
+  let match
+  while ((match = lineRe.exec(string))) {
+    const prefix = match[1]
+    const line = match[2]
+
+    moreIndented = (line[0] === ' ')
+    result += prefix +
+      ((!prevMoreIndented && !moreIndented && line !== '') ? '\n' : '') +
+      foldLine(line, width)
+    prevMoreIndented = moreIndented
+  }
+
+  return result
+}
+
+// Greedy line breaking.
+// Picks the longest line under the limit each time,
+// otherwise settles for the shortest line over the limit.
+// NB. More-indented lines *cannot* be folded, as that would add an extra \n.
+function foldLine (line, width) {
+  if (line === '' || line[0] === ' ') return line
+
+  // Since a more-indented line adds a \n, breaks can't be followed by a space.
+  const breakRe = / [^ ]/g // note: the match index will always be <= length-2.
+  let match
+  // start is an inclusive index. end, curr, and next are exclusive.
+  let start = 0
+  let end
+  let curr = 0
+  let next = 0
+  let result = ''
+
+  // Invariants: 0 <= start <= length-1.
+  //   0 <= curr <= next <= max(0, length-2). curr - start <= width.
+  // Inside the loop:
+  //   A match implies length >= 2, so curr and next are <= length-2.
+  while ((match = breakRe.exec(line))) {
+    next = match.index
+    // maintain invariant: curr - start <= width
+    if (next - start > width) {
+      end = (curr > start) ? curr : next // derive end <= length-2
+      result += '\n' + line.slice(start, end)
+      // skip the space that was output as \n
+      start = end + 1                    // derive start <= length-1
+    }
+    curr = next
+  }
+
+  // By the invariants, start <= length-1, so there is something left over.
+  // It is either the whole string or a part starting from non-whitespace.
+  result += '\n'
+  // Insert a break if the remainder is too long and there is a break available.
+  if (line.length - start > width && curr > start) {
+    result += line.slice(start, curr) + '\n' + line.slice(curr + 1)
+  } else {
+    result += line.slice(start)
+  }
+
+  return result.slice(1) // drop extra \n joiner
+}
+
+// Escapes a double-quoted string.
+function escapeString (string) {
+  let result = ''
+  let char = 0
+
+  for (let i = 0; i < string.length; char >= 0x10000 ? i += 2 : i++) {
+    char = codePointAt(string, i)
+    const escapeSeq = ESCAPE_SEQUENCES[char]
+
+    if (!escapeSeq && isPrintable(char)) {
+      result += string[i]
+      if (char >= 0x10000) result += string[i + 1]
+    } else {
+      result += escapeSeq || encodeHex(char)
+    }
+  }
+
+  return result
+}
+
+function writeFlowSequence (state, level, object) {
+  let _result = ''
+  const _tag = state.tag
+
+  for (let index = 0, length = object.length; index < length; index += 1) {
+    let value = object[index]
+
+    if (state.replacer) {
+      value = state.replacer.call(object, String(index), value)
+    }
+
+    // Write only valid elements, put null instead of invalid elements.
+    if (writeNode(state, level, value, false, false) ||
+        (typeof value === 'undefined' &&
+         writeNode(state, level, null, false, false))) {
+      if (_result !== '') _result += ',' + (!state.condenseFlow ? ' ' : '')
+      _result += state.dump
+    }
+  }
+
+  state.tag = _tag
+  state.dump = '[' + _result + ']'
+}
+
+function writeBlockSequence (state, level, object, compact) {
+  let _result = ''
+  const _tag = state.tag
+
+  for (let index = 0, length = object.length; index < length; index += 1) {
+    let value = object[index]
+
+    if (state.replacer) {
+      value = state.replacer.call(object, String(index), value)
+    }
+
+    // Write only valid elements, put null instead of invalid elements.
+    if (writeNode(state, level + 1, value, true, true, false, true) ||
+        (typeof value === 'undefined' &&
+         writeNode(state, level + 1, null, true, true, false, true))) {
+      if (!compact || _result !== '') {
+        _result += generateNextLine(state, level)
+      }
+
+      if (state.dump && CHAR_LINE_FEED === state.dump.charCodeAt(0)) {
+        _result += '-'
+      } else {
+        _result += '- '
+      }
+
+      _result += state.dump
+    }
+  }
+
+  state.tag = _tag
+  state.dump = _result || '[]' // Empty sequence if no valid values.
+}
+
+function writeFlowMapping (state, level, object) {
+  let _result = ''
+  const _tag = state.tag
+  const objectKeyList = Object.keys(object)
+
+  for (let index = 0, length = objectKeyList.length; index < length; index += 1) {
+    let pairBuffer = ''
+    if (_result !== '') pairBuffer += ', '
+
+    if (state.condenseFlow) pairBuffer += '"'
+
+    const objectKey = objectKeyList[index]
+    let objectValue = object[objectKey]
+
+    if (state.replacer) {
+      objectValue = state.replacer.call(object, objectKey, objectValue)
+    }
+
+    if (!writeNode(state, level, objectKey, false, false)) {
+      continue // Skip this pair because of invalid key;
+    }
+
+    if (state.dump.length > 1024) pairBuffer += '? '
+
+    pairBuffer += state.dump + (state.condenseFlow ? '"' : '') + ':' + (state.condenseFlow ? '' : ' ')
+
+    if (!writeNode(state, level, objectValue, false, false)) {
+      continue // Skip this pair because of invalid value.
+    }
+
+    pairBuffer += state.dump
+
+    // Both key and value are valid.
+    _result += pairBuffer
+  }
+
+  state.tag = _tag
+  state.dump = '{' + _result + '}'
+}
+
+function writeBlockMapping (state, level, object, compact) {
+  let _result = ''
+  const _tag = state.tag
+  const objectKeyList = Object.keys(object)
+
+  // Allow sorting keys so that the output file is deterministic
+  if (state.sortKeys === true) {
+    // Default sorting
+    objectKeyList.sort()
+  } else if (typeof state.sortKeys === 'function') {
+    // Custom sort function
+    objectKeyList.sort(state.sortKeys)
+  } else if (state.sortKeys) {
+    // Something is wrong
+    throw new YAMLException('sortKeys must be a boolean or a function')
+  }
+
+  for (let index = 0, length = objectKeyList.length; index < length; index += 1) {
+    let pairBuffer = ''
+
+    if (!compact || _result !== '') {
+      pairBuffer += generateNextLine(state, level)
+    }
+
+    const objectKey = objectKeyList[index]
+    let objectValue = object[objectKey]
+
+    if (state.replacer) {
+      objectValue = state.replacer.call(object, objectKey, objectValue)
+    }
+
+    if (!writeNode(state, level + 1, objectKey, true, true, true)) {
+      continue // Skip this pair because of invalid key.
+    }
+
+    const explicitPair = (state.tag !== null && state.tag !== '?') ||
+                   (state.dump && state.dump.length > 1024)
+
+    if (explicitPair) {
+      if (state.dump && CHAR_LINE_FEED === state.dump.charCodeAt(0)) {
+        pairBuffer += '?'
+      } else {
+        pairBuffer += '? '
+      }
+    }
+
+    pairBuffer += state.dump
+
+    if (explicitPair) {
+      pairBuffer += generateNextLine(state, level)
+    }
+
+    if (!writeNode(state, level + 1, objectValue, true, explicitPair)) {
+      continue // Skip this pair because of invalid value.
+    }
+
+    if (state.dump && CHAR_LINE_FEED === state.dump.charCodeAt(0)) {
+      pairBuffer += ':'
+    } else {
+      pairBuffer += ': '
+    }
+
+    pairBuffer += state.dump
+
+    // Both key and value are valid.
+    _result += pairBuffer
+  }
+
+  state.tag = _tag
+  state.dump = _result || '{}' // Empty mapping if no valid pairs.
+}
+
+function detectType (state, object, explicit) {
+  const typeList = explicit ? state.explicitTypes : state.implicitTypes
+
+  for (let index = 0, length = typeList.length; index < length; index += 1) {
+    const type = typeList[index]
+
+    if ((type.instanceOf || type.predicate) &&
+        (!type.instanceOf || ((typeof object === 'object') && (object instanceof type.instanceOf))) &&
+        (!type.predicate || type.predicate(object))) {
+      if (explicit) {
+        if (type.multi && type.representName) {
+          state.tag = type.representName(object)
+        } else {
+          state.tag = type.tag
+        }
+      } else {
+        state.tag = '?'
+      }
+
+      if (type.represent) {
+        const style = state.styleMap[type.tag] || type.defaultStyle
+
+        let _result
+        if (_toString.call(type.represent) === '[object Function]') {
+          _result = type.represent(object, style)
+        } else if (_hasOwnProperty.call(type.represent, style)) {
+          _result = type.represent[style](object, style)
+        } else {
+          throw new YAMLException('!<' + type.tag + '> tag resolver accepts not "' + style + '" style')
+        }
+
+        state.dump = _result
+      }
+
+      return true
+    }
+  }
+
+  return false
+}
+
+// Serializes `object` and writes it to global `result`.
+// Returns true on success, or false on invalid object.
+//
+function writeNode (state, level, object, block, compact, iskey, isblockseq) {
+  state.tag = null
+  state.dump = object
+
+  if (!detectType(state, object, false)) {
+    detectType(state, object, true)
+  }
+
+  const type = _toString.call(state.dump)
+  const inblock = block
+
+  if (block) {
+    block = (state.flowLevel < 0 || state.flowLevel > level)
+  }
+
+  const objectOrArray = type === '[object Object]' || type === '[object Array]'
+  let duplicateIndex
+  let duplicate
+
+  if (objectOrArray) {
+    duplicateIndex = state.duplicates.indexOf(object)
+    duplicate = duplicateIndex !== -1
+  }
+
+  if ((state.tag !== null && state.tag !== '?') || duplicate || (state.indent !== 2 && level > 0)) {
+    compact = false
+  }
+
+  if (duplicate && state.usedDuplicates[duplicateIndex]) {
+    state.dump = '*ref_' + duplicateIndex
+  } else {
+    if (objectOrArray && duplicate && !state.usedDuplicates[duplicateIndex]) {
+      state.usedDuplicates[duplicateIndex] = true
+    }
+    if (type === '[object Object]') {
+      if (block && (Object.keys(state.dump).length !== 0)) {
+        writeBlockMapping(state, level, state.dump, compact)
+        if (duplicate) {
+          state.dump = '&ref_' + duplicateIndex + state.dump
+        }
+      } else {
+        writeFlowMapping(state, level, state.dump)
+        if (duplicate) {
+          state.dump = '&ref_' + duplicateIndex + ' ' + state.dump
+        }
+      }
+    } else if (type === '[object Array]') {
+      if (block && (state.dump.length !== 0)) {
+        if (state.noArrayIndent && !isblockseq && level > 0) {
+          writeBlockSequence(state, level - 1, state.dump, compact)
+        } else {
+          writeBlockSequence(state, level, state.dump, compact)
+        }
+        if (duplicate) {
+          state.dump = '&ref_' + duplicateIndex + state.dump
+        }
+      } else {
+        writeFlowSequence(state, level, state.dump)
+        if (duplicate) {
+          state.dump = '&ref_' + duplicateIndex + ' ' + state.dump
+        }
+      }
+    } else if (type === '[object String]') {
+      if (state.tag !== '?') {
+        writeScalar(state, state.dump, level, iskey, inblock)
+      }
+    } else if (type === '[object Undefined]') {
+      return false
+    } else {
+      if (state.skipInvalid) return false
+      throw new YAMLException('unacceptable kind of an object to dump ' + type)
+    }
+
+    if (state.tag !== null && state.tag !== '?') {
+      // Need to encode all characters except those allowed by the spec:
+      //
+      // [35] ns-dec-digit    ::=  [#x30-#x39] /* 0-9 */
+      // [36] ns-hex-digit    ::=  ns-dec-digit
+      //                         | [#x41-#x46] /* A-F */ | [#x61-#x66] /* a-f */
+      // [37] ns-ascii-letter ::=  [#x41-#x5A] /* A-Z */ | [#x61-#x7A] /* a-z */
+      // [38] ns-word-char    ::=  ns-dec-digit | ns-ascii-letter | “-”
+      // [39] ns-uri-char     ::=  “%” ns-hex-digit ns-hex-digit | ns-word-char | “#”
+      //                         | “;” | “/” | “?” | “:” | “@” | “&” | “=” | “+” | “$” | “,”
+      //                         | “_” | “.” | “!” | “~” | “*” | “'” | “(” | “)” | “[” | “]”
+      //
+      // Also need to encode '!' because it has special meaning (end of tag prefix).
+      //
+      let tagStr = encodeURI(
+        state.tag[0] === '!' ? state.tag.slice(1) : state.tag
+      ).replace(/!/g, '%21')
+
+      if (state.tag[0] === '!') {
+        tagStr = '!' + tagStr
+      } else if (tagStr.slice(0, 18) === 'tag:yaml.org,2002:') {
+        tagStr = '!!' + tagStr.slice(18)
+      } else {
+        tagStr = '!<' + tagStr + '>'
+      }
+
+      state.dump = tagStr + ' ' + state.dump
+    }
+  }
+
+  return true
+}
+
+function getDuplicateReferences (object, state) {
+  const objects = []
+  const duplicatesIndexes = []
+
+  inspectNode(object, objects, duplicatesIndexes)
+
+  const length = duplicatesIndexes.length
+  for (let index = 0; index < length; index += 1) {
+    state.duplicates.push(objects[duplicatesIndexes[index]])
+  }
+  state.usedDuplicates = new Array(length)
+}
+
+function inspectNode (object, objects, duplicatesIndexes) {
+  if (object !== null && typeof object === 'object') {
+    const index = objects.indexOf(object)
+    if (index !== -1) {
+      if (duplicatesIndexes.indexOf(index) === -1) {
+        duplicatesIndexes.push(index)
+      }
+    } else {
+      objects.push(object)
+
+      if (Array.isArray(object)) {
+        for (let i = 0, length = object.length; i < length; i += 1) {
+          inspectNode(object[i], objects, duplicatesIndexes)
+        }
+      } else {
+        const objectKeyList = Object.keys(object)
+
+        for (let i = 0, length = objectKeyList.length; i < length; i += 1) {
+          inspectNode(object[objectKeyList[i]], objects, duplicatesIndexes)
+        }
+      }
+    }
+  }
+}
+
+function dump (input, options) {
+  options = options || {}
+
+  const state = new State(options)
+
+  if (!state.noRefs) getDuplicateReferences(input, state)
+
+  let value = input
+
+  if (state.replacer) {
+    value = state.replacer.call({ '': value }, '', value)
+  }
+
+  if (writeNode(state, 0, value, true, true)) return state.dump + '\n'
+
+  return ''
+}
+
+module.exports.dump = dump
+
+
+/***/ }),
+
+/***/ 8621:
+/***/ ((module) => {
+
+"use strict";
+// YAML error class. http://stackoverflow.com/questions/8458984
+//
+
+
+function formatError (exception, compact) {
+  let where = ''
+  const message = exception.reason || '(unknown reason)'
+
+  if (!exception.mark) return message
+
+  if (exception.mark.name) {
+    where += 'in "' + exception.mark.name + '" '
+  }
+
+  where += '(' + (exception.mark.line + 1) + ':' + (exception.mark.column + 1) + ')'
+
+  if (!compact && exception.mark.snippet) {
+    where += '\n\n' + exception.mark.snippet
+  }
+
+  return message + ' ' + where
+}
+
+function YAMLException (reason, mark) {
+  // Super constructor
+  Error.call(this)
+
+  this.name = 'YAMLException'
+  this.reason = reason
+  this.mark = mark
+  this.message = formatError(this, false)
+
+  // Include stack trace in error object
+  if (Error.captureStackTrace) {
+    // Chrome and NodeJS
+    Error.captureStackTrace(this, this.constructor)
+  } else {
+    // FF, IE 10+ and Safari 6+. Fallback for others
+    this.stack = (new Error()).stack || ''
+  }
+}
+
+// Inherit from Error
+YAMLException.prototype = Object.create(Error.prototype)
+YAMLException.prototype.constructor = YAMLException
+
+YAMLException.prototype.toString = function toString (compact) {
+  return this.name + ': ' + formatError(this, compact)
+}
+
+module.exports = YAMLException
+
+
+/***/ }),
+
+/***/ 4401:
+/***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
+
+"use strict";
+
+
+const common = __nccwpck_require__(55)
+const YAMLException = __nccwpck_require__(8621)
+const makeSnippet = __nccwpck_require__(3925)
+const DEFAULT_SCHEMA = __nccwpck_require__(1535)
+
+const _hasOwnProperty = Object.prototype.hasOwnProperty
+
+const CONTEXT_FLOW_IN = 1
+const CONTEXT_FLOW_OUT = 2
+const CONTEXT_BLOCK_IN = 3
+const CONTEXT_BLOCK_OUT = 4
+
+const CHOMPING_CLIP = 1
+const CHOMPING_STRIP = 2
+const CHOMPING_KEEP = 3
+
+const MAX_SEQ_KEY_ITEMS = 20
+const MAX_SEQ_KEY_LENGTH = 256
+
+// eslint-disable-next-line no-control-regex
+const PATTERN_NON_PRINTABLE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x84\x86-\x9F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:[^\uD800-\uDBFF]|^)[\uDC00-\uDFFF]/
+const PATTERN_NON_ASCII_LINE_BREAKS = /[\x85\u2028\u2029]/
+// eslint-disable-next-line no-useless-escape
+const PATTERN_FLOW_INDICATORS = /[,\[\]{}]/
+// eslint-disable-next-line no-useless-escape
+const PATTERN_TAG_HANDLE = /^(?:!|!!|![0-9A-Za-z-]+!)$/
+// eslint-disable-next-line no-useless-escape
+const PATTERN_TAG_URI = /^(?:!|[^,\[\]{}])(?:%[0-9a-f]{2}|[0-9a-z\-#;/?:@&=+$,_.!~*'()\[\]])*$/i
+
+function _class (obj) { return Object.prototype.toString.call(obj) }
+
+function isEol (c) {
+  return (c === 0x0A/* LF */) || (c === 0x0D/* CR */)
+}
+
+function isWhiteSpace (c) {
+  return (c === 0x09/* Tab */) || (c === 0x20/* Space */)
+}
+
+function isWsOrEol (c) {
+  return (c === 0x09/* Tab */) ||
+         (c === 0x20/* Space */) ||
+         (c === 0x0A/* LF */) ||
+         (c === 0x0D/* CR */)
+}
+
+function isFlowIndicator (c) {
+  return c === 0x2C/* , */ ||
+         c === 0x5B/* [ */ ||
+         c === 0x5D/* ] */ ||
+         c === 0x7B/* { */ ||
+         c === 0x7D/* } */
+}
+
+function fromHexCode (c) {
+  if ((c >= 0x30/* 0 */) && (c <= 0x39/* 9 */)) {
+    return c - 0x30
+  }
+
+  const lc = c | 0x20
+
+  if ((lc >= 0x61/* a */) && (lc <= 0x66/* f */)) {
+    return lc - 0x61 + 10
+  }
+
+  return -1
+}
+
+function escapedHexLen (c) {
+  if (c === 0x78/* x */) { return 2 }
+  if (c === 0x75/* u */) { return 4 }
+  if (c === 0x55/* U */) { return 8 }
+  return 0
+}
+
+function fromDecimalCode (c) {
+  if ((c >= 0x30/* 0 */) && (c <= 0x39/* 9 */)) {
+    return c - 0x30
+  }
+
+  return -1
+}
+
+function simpleEscapeSequence (c) {
+  switch (c) {
+    case 0x30/* 0 */: return '\x00'
+    case 0x61/* a */: return '\x07'
+    case 0x62/* b */: return '\x08'
+    case 0x74/* t */: return '\x09'
+    case 0x09/* Tab */: return '\x09'
+    case 0x6E/* n */: return '\x0A'
+    case 0x76/* v */: return '\x0B'
+    case 0x66/* f */: return '\x0C'
+    case 0x72/* r */: return '\x0D'
+    case 0x65/* e */: return '\x1B'
+    case 0x20/* Space */: return ' '
+    case 0x22/* " */: return '\x22'
+    case 0x2F/* / */: return '/'
+    case 0x5C/* \ */: return '\x5C'
+    case 0x4E/* N */: return '\x85'
+    case 0x5F/* _ */: return '\xA0'
+    case 0x4C/* L */: return '\u2028'
+    case 0x50/* P */: return '\u2029'
+    default: return ''
+  }
+}
+
+function charFromCodepoint (c) {
+  if (c <= 0xFFFF) {
+    return String.fromCharCode(c)
+  }
+  // Encode UTF-16 surrogate pair
+  // https://en.wikipedia.org/wiki/UTF-16#Code_points_U.2B010000_to_U.2B10FFFF
+  return String.fromCharCode(
+    ((c - 0x010000) >> 10) + 0xD800,
+    ((c - 0x010000) & 0x03FF) + 0xDC00
+  )
+}
+
+// set a property of a literal object, while protecting against prototype pollution,
+// see https://github.com/nodeca/js-yaml/issues/164 for more details
+function setProperty (object, key, value) {
+  // used for this specific key only because Object.defineProperty is slow
+  if (key === '__proto__') {
+    Object.defineProperty(object, key, {
+      configurable: true,
+      enumerable: true,
+      writable: true,
+      value: value
+    })
+  } else {
+    object[key] = value
+  }
+}
+
+const simpleEscapeCheck = new Array(256) // integer, for fast access
+const simpleEscapeMap = new Array(256)
+for (let i = 0; i < 256; i++) {
+  simpleEscapeCheck[i] = simpleEscapeSequence(i) ? 1 : 0
+  simpleEscapeMap[i] = simpleEscapeSequence(i)
+}
+
+function State (input, options) {
+  this.input = input
+
+  this.filename = options['filename'] || null
+  this.schema = options['schema'] || DEFAULT_SCHEMA
+  this.onWarning = options['onWarning'] || null
+  // (Hidden) Remove? makes the loader to expect YAML 1.1 documents
+  // if such documents have no explicit %YAML directive
+  this.legacy = options['legacy'] || false
+
+  this.json = options['json'] || false
+  this.listener = options['listener'] || null
+  this.maxDepth = typeof options['maxDepth'] === 'number' ? options['maxDepth'] : 100
+  this.maxTotalMergeKeys = typeof options['maxTotalMergeKeys'] === 'number' ? options['maxTotalMergeKeys'] : 10000
+
+  this.implicitTypes = this.schema.compiledImplicit
+  this.typeMap = this.schema.compiledTypeMap
+
+  this.length = input.length
+  this.position = 0
+  this.line = 0
+  this.lineStart = 0
+  this.lineIndent = 0
+  this.depth = 0
+  this.totalMergeKeys = 0
+
+  // position of first leading tab in the current line,
+  // used to make sure there are no tabs in the indentation
+  this.firstTabInLine = -1
+
+  this.documents = []
+  this.anchorMapTransactions = []
+
+  /*
+  this.version;
+  this.checkLineBreaks;
+  this.tagMap;
+  this.anchorMap;
+  this.tag;
+  this.anchor;
+  this.kind;
+  this.result; */
+}
+
+function generateError (state, message) {
+  const mark = {
+    name: state.filename,
+    buffer: state.input.slice(0, -1), // omit trailing \0
+    position: state.position,
+    line: state.line,
+    column: state.position - state.lineStart
+  }
+
+  mark.snippet = makeSnippet(mark)
+
+  return new YAMLException(message, mark)
+}
+
+function throwError (state, message) {
+  throw generateError(state, message)
+}
+
+function throwWarning (state, message) {
+  if (state.onWarning) {
+    state.onWarning.call(null, generateError(state, message))
+  }
+}
+
+function storeAnchor (state, name, value) {
+  const transactions = state.anchorMapTransactions
+
+  if (transactions.length !== 0) {
+    const transaction = transactions[transactions.length - 1]
+
+    if (!_hasOwnProperty.call(transaction, name)) {
+      transaction[name] = {
+        existed: _hasOwnProperty.call(state.anchorMap, name),
+        value: state.anchorMap[name]
+      }
+    }
+  }
+
+  state.anchorMap[name] = value
+}
+
+function beginAnchorTransaction (state) {
+  state.anchorMapTransactions.push(Object.create(null))
+}
+
+function commitAnchorTransaction (state) {
+  const transaction = state.anchorMapTransactions.pop()
+  const transactions = state.anchorMapTransactions
+
+  if (transactions.length === 0) return
+
+  const parent = transactions[transactions.length - 1]
+  const names = Object.keys(transaction)
+
+  for (let index = 0, length = names.length; index < length; index += 1) {
+    const name = names[index]
+
+    if (!_hasOwnProperty.call(parent, name)) {
+      parent[name] = transaction[name]
+    }
+  }
+}
+
+function rollbackAnchorTransaction (state) {
+  const transaction = state.anchorMapTransactions.pop()
+  const names = Object.keys(transaction)
+
+  for (let index = names.length - 1; index >= 0; index -= 1) {
+    const entry = transaction[names[index]]
+
+    if (entry.existed) {
+      state.anchorMap[names[index]] = entry.value
+    } else {
+      delete state.anchorMap[names[index]]
+    }
+  }
+}
+
+function snapshotState (state) {
+  return {
+    position: state.position,
+    line: state.line,
+    lineStart: state.lineStart,
+    lineIndent: state.lineIndent,
+    firstTabInLine: state.firstTabInLine,
+    tag: state.tag,
+    anchor: state.anchor,
+    kind: state.kind,
+    result: state.result
+  }
+}
+
+function restoreState (state, snapshot) {
+  state.position = snapshot.position
+  state.line = snapshot.line
+  state.lineStart = snapshot.lineStart
+  state.lineIndent = snapshot.lineIndent
+  state.firstTabInLine = snapshot.firstTabInLine
+  state.tag = snapshot.tag
+  state.anchor = snapshot.anchor
+  state.kind = snapshot.kind
+  state.result = snapshot.result
+}
+
+const directiveHandlers = {
+
+  YAML: function handleYamlDirective (state, name, args) {
+    if (state.version !== null) {
+      throwError(state, 'duplication of %YAML directive')
+    }
+
+    if (args.length !== 1) {
+      throwError(state, 'YAML directive accepts exactly one argument')
+    }
+
+    const match = /^([0-9]+)\.([0-9]+)$/.exec(args[0])
+
+    if (match === null) {
+      throwError(state, 'ill-formed argument of the YAML directive')
+    }
+
+    const major = parseInt(match[1], 10)
+    const minor = parseInt(match[2], 10)
+
+    if (major !== 1) {
+      throwError(state, 'unacceptable YAML version of the document')
+    }
+
+    state.version = args[0]
+    state.checkLineBreaks = (minor < 2)
+
+    if (minor !== 1 && minor !== 2) {
+      throwWarning(state, 'unsupported YAML version of the document')
+    }
+  },
+
+  TAG: function handleTagDirective (state, name, args) {
+    let prefix
+
+    if (args.length !== 2) {
+      throwError(state, 'TAG directive accepts exactly two arguments')
+    }
+
+    const handle = args[0]
+    prefix = args[1]
+
+    if (!PATTERN_TAG_HANDLE.test(handle)) {
+      throwError(state, 'ill-formed tag handle (first argument) of the TAG directive')
+    }
+
+    if (_hasOwnProperty.call(state.tagMap, handle)) {
+      throwError(state, 'there is a previously declared suffix for "' + handle + '" tag handle')
+    }
+
+    if (!PATTERN_TAG_URI.test(prefix)) {
+      throwError(state, 'ill-formed tag prefix (second argument) of the TAG directive')
+    }
+
+    try {
+      prefix = decodeURIComponent(prefix)
+    } catch (err) {
+      throwError(state, 'tag prefix is malformed: ' + prefix)
+    }
+
+    state.tagMap[handle] = prefix
+  }
+}
+
+function captureSegment (state, start, end, checkJson) {
+  if (start < end) {
+    const _result = state.input.slice(start, end)
+
+    if (checkJson) {
+      for (let _position = 0, _length = _result.length; _position < _length; _position += 1) {
+        const _character = _result.charCodeAt(_position)
+        if (!(_character === 0x09 ||
+              (_character >= 0x20 && _character <= 0x10FFFF))) {
+          throwError(state, 'expected valid JSON character')
+        }
+      }
+    } else if (PATTERN_NON_PRINTABLE.test(_result)) {
+      throwError(state, 'the stream contains non-printable characters')
+    }
+
+    state.result += _result
+  }
+}
+
+function chargeMergeWork (state) {
+  state.totalMergeKeys++
+
+  if (state.maxTotalMergeKeys !== -1 && state.totalMergeKeys > state.maxTotalMergeKeys) {
+    throwError(state, 'merge keys exceeded maxTotalMergeKeys (' + state.maxTotalMergeKeys + ')')
+  }
+}
+
+function mergeMappings (state, destination, source, overridableKeys) {
+  if (!common.isObject(source)) {
+    throwError(state, 'cannot merge mappings; the provided source object is unacceptable')
+  }
+
+  // Count the source mapping itself to bound sequences of empty mappings.
+  chargeMergeWork(state)
+
+  const sourceKeys = Object.keys(source)
+
+  for (let index = 0, quantity = sourceKeys.length; index < quantity; index += 1) {
+    const key = sourceKeys[index]
+
+    chargeMergeWork(state)
+
+    if (!_hasOwnProperty.call(destination, key)) {
+      setProperty(destination, key, source[key])
+      overridableKeys[key] = true
+    }
+  }
+}
+
+// Coerce a constructed key into the string identity a `{}` representation uses.
+// Bound sequence key expansion through aliases. Returns null for a nested array
+// element or a binary key, both of which can explode when stringified.
+function normalizeKey (key) {
+  if (Array.isArray(key)) {
+    let result = ''
+
+    for (let index = 0; index < key.length; index++) {
+      if (index === MAX_SEQ_KEY_ITEMS || result.length === MAX_SEQ_KEY_LENGTH) return result + '...'
+
+      let item = key[index]
+      if (Array.isArray(item)) return null
+
+      if (index > 0) result += ','
+      const remaining = MAX_SEQ_KEY_LENGTH - result.length
+
+      if (item === null || item === undefined) {
+        item = ''
+      } else if (typeof item === 'object') {
+        const cls = _class(item)
+        if (cls === '[object Object]') item = '[object Object]'
+        else if (cls === '[object Uint8Array]') item = '[Binary]'
+      }
+
+      const part = String(item)
+      if (part.length > remaining) return result + part.slice(0, remaining) + '...'
+      result += part
+    }
+
+    return result
+  }
+
+  // Avoid calling a plain mapping's own toString property. Timestamps and
+  // custom types still use their own conversion.
+  if (typeof key === 'object' && key !== null) {
+    const cls = _class(key)
+    if (cls === '[object Object]') return '[object Object]'
+    if (cls === '[object Uint8Array]') return null
+  }
+
+  return String(key)
+}
+
+function storeMappingPair (state, _result, overridableKeys, keyTag, keyNode, valueNode,
+  startLine, startLineStart, startPos) {
+  const normalizedKey = normalizeKey(keyNode)
+  if (normalizedKey === null) {
+    throwError(state, Array.isArray(keyNode)
+      ? 'nested arrays are not supported inside keys'
+      : 'binary keys are not supported')
+  }
+
+  keyNode = normalizedKey
+
+  if (_result === null) {
+    _result = {}
+  }
+
+  if (keyTag === 'tag:yaml.org,2002:merge') {
+    if (Array.isArray(valueNode)) {
+      if (valueNode.length > 100) {
+        throwError(state, 'abnormal merge sequence size')
+      }
+
+      for (let index = 0, quantity = valueNode.length; index < quantity; index += 1) {
+        mergeMappings(state, _result, valueNode[index], overridableKeys)
+      }
+    } else {
+      mergeMappings(state, _result, valueNode, overridableKeys)
+    }
+  } else {
+    if (!state.json &&
+        !_hasOwnProperty.call(overridableKeys, keyNode) &&
+        _hasOwnProperty.call(_result, keyNode)) {
+      state.line = startLine || state.line
+      state.lineStart = startLineStart || state.lineStart
+      state.position = startPos || state.position
+      throwError(state, 'duplicated mapping key')
+    }
+
+    setProperty(_result, keyNode, valueNode)
+    delete overridableKeys[keyNode]
+  }
+
+  return _result
+}
+
+function readLineBreak (state) {
+  const ch = state.input.charCodeAt(state.position)
+
+  if (ch === 0x0A/* LF */) {
+    state.position++
+  } else if (ch === 0x0D/* CR */) {
+    state.position++
+    if (state.input.charCodeAt(state.position) === 0x0A/* LF */) {
+      state.position++
+    }
+  } else {
+    throwError(state, 'a line break is expected')
+  }
+
+  state.line += 1
+  state.lineStart = state.position
+  state.firstTabInLine = -1
+}
+
+function skipSeparationSpace (state, allowComments, checkIndent) {
+  let lineBreaks = 0
+  let ch = state.input.charCodeAt(state.position)
+
+  while (ch !== 0) {
+    while (isWhiteSpace(ch)) {
+      if (ch === 0x09/* Tab */ && state.firstTabInLine === -1) {
+        state.firstTabInLine = state.position
+      }
+      ch = state.input.charCodeAt(++state.position)
+    }
+
+    if (allowComments && ch === 0x23/* # */) {
+      do {
+        ch = state.input.charCodeAt(++state.position)
+      } while (ch !== 0x0A/* LF */ && ch !== 0x0D/* CR */ && ch !== 0)
+    }
+
+    if (isEol(ch)) {
+      readLineBreak(state)
+
+      ch = state.input.charCodeAt(state.position)
+      lineBreaks++
+      state.lineIndent = 0
+
+      while (ch === 0x20/* Space */) {
+        state.lineIndent++
+        ch = state.input.charCodeAt(++state.position)
+      }
+    } else {
+      break
+    }
+  }
+
+  if (checkIndent !== -1 && lineBreaks !== 0 && state.lineIndent < checkIndent) {
+    throwWarning(state, 'deficient indentation')
+  }
+
+  return lineBreaks
+}
+
+function testDocumentSeparator (state) {
+  let _position = state.position
+  let ch = state.input.charCodeAt(_position)
+
+  // Condition state.position === state.lineStart is tested
+  // in parent on each call, for efficiency. No needs to test here again.
+  if ((ch === 0x2D/* - */ || ch === 0x2E/* . */) &&
+      ch === state.input.charCodeAt(_position + 1) &&
+      ch === state.input.charCodeAt(_position + 2)) {
+    _position += 3
+
+    ch = state.input.charCodeAt(_position)
+
+    if (ch === 0 || isWsOrEol(ch)) {
+      return true
+    }
+  }
+
+  return false
+}
+
+function writeFoldedLines (state, count) {
+  if (count === 1) {
+    state.result += ' '
+  } else if (count > 1) {
+    state.result += common.repeat('\n', count - 1)
+  }
+}
+
+function readPlainScalar (state, nodeIndent, withinFlowCollection) {
+  let captureStart
+  let captureEnd
+  let hasPendingContent
+  let _line
+  let _lineStart
+  let _lineIndent
+  const _kind = state.kind
+  const _result = state.result
+
+  let ch = state.input.charCodeAt(state.position)
+
+  if (isWsOrEol(ch) ||
+      isFlowIndicator(ch) ||
+      ch === 0x23/* # */ ||
+      ch === 0x26/* & */ ||
+      ch === 0x2A/* * */ ||
+      ch === 0x21/* ! */ ||
+      ch === 0x7C/* | */ ||
+      ch === 0x3E/* > */ ||
+      ch === 0x27/* ' */ ||
+      ch === 0x22/* " */ ||
+      ch === 0x25/* % */ ||
+      ch === 0x40/* @ */ ||
+      ch === 0x60/* ` */) {
+    return false
+  }
+
+  if (ch === 0x3F/* ? */ || ch === 0x2D/* - */) {
+    const following = state.input.charCodeAt(state.position + 1)
+
+    if (isWsOrEol(following) ||
+        (withinFlowCollection && isFlowIndicator(following))) {
+      return false
+    }
+  }
+
+  state.kind = 'scalar'
+  state.result = ''
+  captureStart = captureEnd = state.position
+  hasPendingContent = false
+
+  while (ch !== 0) {
+    if (ch === 0x3A/* : */) {
+      const following = state.input.charCodeAt(state.position + 1)
+
+      if (isWsOrEol(following) ||
+          (withinFlowCollection && isFlowIndicator(following))) {
+        break
+      }
+    } else if (ch === 0x23/* # */) {
+      const preceding = state.input.charCodeAt(state.position - 1)
+
+      if (isWsOrEol(preceding)) {
+        break
+      }
+    } else if ((state.position === state.lineStart && testDocumentSeparator(state)) ||
+               (withinFlowCollection && isFlowIndicator(ch))) {
+      break
+    } else if (isEol(ch)) {
+      _line = state.line
+      _lineStart = state.lineStart
+      _lineIndent = state.lineIndent
+      skipSeparationSpace(state, false, -1)
+
+      if (state.lineIndent >= nodeIndent) {
+        hasPendingContent = true
+        ch = state.input.charCodeAt(state.position)
+        continue
+      } else {
+        state.position = captureEnd
+        state.line = _line
+        state.lineStart = _lineStart
+        state.lineIndent = _lineIndent
+        break
+      }
+    }
+
+    if (hasPendingContent) {
+      captureSegment(state, captureStart, captureEnd, false)
+      writeFoldedLines(state, state.line - _line)
+      captureStart = captureEnd = state.position
+      hasPendingContent = false
+    }
+
+    if (!isWhiteSpace(ch)) {
+      captureEnd = state.position + 1
+    }
+
+    ch = state.input.charCodeAt(++state.position)
+  }
+
+  captureSegment(state, captureStart, captureEnd, false)
+
+  if (state.result) {
+    return true
+  }
+
+  state.kind = _kind
+  state.result = _result
+  return false
+}
+
+function readSingleQuotedScalar (state, nodeIndent) {
+  let captureStart
+  let captureEnd
+
+  let ch = state.input.charCodeAt(state.position)
+
+  if (ch !== 0x27/* ' */) {
+    return false
+  }
+
+  state.kind = 'scalar'
+  state.result = ''
+  state.position++
+  captureStart = captureEnd = state.position
+
+  while ((ch = state.input.charCodeAt(state.position)) !== 0) {
+    if (ch === 0x27/* ' */) {
+      captureSegment(state, captureStart, state.position, true)
+      ch = state.input.charCodeAt(++state.position)
+
+      if (ch === 0x27/* ' */) {
+        captureStart = state.position
+        state.position++
+        captureEnd = state.position
+      } else {
+        return true
+      }
+    } else if (isEol(ch)) {
+      captureSegment(state, captureStart, captureEnd, true)
+      writeFoldedLines(state, skipSeparationSpace(state, false, nodeIndent))
+      captureStart = captureEnd = state.position
+    } else if (state.position === state.lineStart && testDocumentSeparator(state)) {
+      throwError(state, 'unexpected end of the document within a single quoted scalar')
+    } else {
+      state.position++
+      if (!isWhiteSpace(ch)) {
+        captureEnd = state.position
+      }
+    }
+  }
+
+  throwError(state, 'unexpected end of the stream within a single quoted scalar')
+}
+
+function readDoubleQuotedScalar (state, nodeIndent) {
+  let captureStart
+  let captureEnd
+  let tmp
+
+  let ch = state.input.charCodeAt(state.position)
+
+  if (ch !== 0x22/* " */) {
+    return false
+  }
+
+  state.kind = 'scalar'
+  state.result = ''
+  state.position++
+  captureStart = captureEnd = state.position
+
+  while ((ch = state.input.charCodeAt(state.position)) !== 0) {
+    if (ch === 0x22/* " */) {
+      captureSegment(state, captureStart, state.position, true)
+      state.position++
+      return true
+    } else if (ch === 0x5C/* \ */) {
+      captureSegment(state, captureStart, state.position, true)
+      ch = state.input.charCodeAt(++state.position)
+
+      if (isEol(ch)) {
+        skipSeparationSpace(state, false, nodeIndent)
+
+        // TODO: rework to inline fn with no type cast?
+      } else if (ch < 256 && simpleEscapeCheck[ch]) {
+        state.result += simpleEscapeMap[ch]
+        state.position++
+      } else if ((tmp = escapedHexLen(ch)) > 0) {
+        let hexLength = tmp
+        let hexResult = 0
+
+        for (; hexLength > 0; hexLength--) {
+          ch = state.input.charCodeAt(++state.position)
+
+          if ((tmp = fromHexCode(ch)) >= 0) {
+            hexResult = (hexResult << 4) + tmp
+          } else {
+            throwError(state, 'expected hexadecimal character')
+          }
+        }
+
+        state.result += charFromCodepoint(hexResult)
+
+        state.position++
+      } else {
+        throwError(state, 'unknown escape sequence')
+      }
+
+      captureStart = captureEnd = state.position
+    } else if (isEol(ch)) {
+      captureSegment(state, captureStart, captureEnd, true)
+      writeFoldedLines(state, skipSeparationSpace(state, false, nodeIndent))
+      captureStart = captureEnd = state.position
+    } else if (state.position === state.lineStart && testDocumentSeparator(state)) {
+      throwError(state, 'unexpected end of the document within a double quoted scalar')
+    } else {
+      state.position++
+      if (!isWhiteSpace(ch)) {
+        captureEnd = state.position
+      }
+    }
+  }
+
+  throwError(state, 'unexpected end of the stream within a double quoted scalar')
+}
+
+function readFlowCollection (state, nodeIndent) {
+  let readNext = true
+  let _line
+  let _lineStart
+  let _pos
+  const _tag = state.tag
+  let _result
+  const _anchor = state.anchor
+  let terminator
+  let isPair
+  let isExplicitPair
+  let isMapping
+  const overridableKeys = Object.create(null)
+  let keyNode
+  let keyTag
+  let valueNode
+
+  let ch = state.input.charCodeAt(state.position)
+
+  if (ch === 0x5B/* [ */) {
+    terminator = 0x5D/* ] */
+    isMapping = false
+    _result = []
+  } else if (ch === 0x7B/* { */) {
+    terminator = 0x7D/* } */
+    isMapping = true
+    _result = {}
+  } else {
+    return false
+  }
+
+  if (state.anchor !== null) {
+    storeAnchor(state, state.anchor, _result)
+  }
+
+  ch = state.input.charCodeAt(++state.position)
+
+  while (ch !== 0) {
+    skipSeparationSpace(state, true, nodeIndent)
+
+    ch = state.input.charCodeAt(state.position)
+
+    if (ch === terminator) {
+      state.position++
+      state.tag = _tag
+      state.anchor = _anchor
+      state.kind = isMapping ? 'mapping' : 'sequence'
+      state.result = _result
+      return true
+    } else if (!readNext) {
+      throwError(state, 'missed comma between flow collection entries')
+    } else if (ch === 0x2C/* , */) {
+      // "flow collection entries can never be completely empty", as per YAML 1.2, section 7.4
+      throwError(state, "expected the node content, but found ','")
+    }
+
+    keyTag = keyNode = valueNode = null
+    isPair = isExplicitPair = false
+
+    if (ch === 0x3F/* ? */) {
+      const following = state.input.charCodeAt(state.position + 1)
+
+      if (isWsOrEol(following)) {
+        isPair = isExplicitPair = true
+        state.position++
+        skipSeparationSpace(state, true, nodeIndent)
+      }
+    }
+
+    _line = state.line // Save the current line.
+    _lineStart = state.lineStart
+    _pos = state.position
+    composeNode(state, nodeIndent, CONTEXT_FLOW_IN, false, true)
+    keyTag = state.tag
+    keyNode = state.result
+    skipSeparationSpace(state, true, nodeIndent)
+
+    ch = state.input.charCodeAt(state.position)
+
+    if ((isExplicitPair || state.line === _line) && ch === 0x3A/* : */) {
+      isPair = true
+      ch = state.input.charCodeAt(++state.position)
+      skipSeparationSpace(state, true, nodeIndent)
+      composeNode(state, nodeIndent, CONTEXT_FLOW_IN, false, true)
+      valueNode = state.result
+    }
+
+    if (isMapping) {
+      storeMappingPair(state, _result, overridableKeys, keyTag, keyNode, valueNode, _line, _lineStart, _pos)
+    } else if (isPair) {
+      _result.push(storeMappingPair(state, null, overridableKeys, keyTag, keyNode, valueNode, _line, _lineStart, _pos))
+    } else {
+      _result.push(keyNode)
+    }
+
+    skipSeparationSpace(state, true, nodeIndent)
+
+    ch = state.input.charCodeAt(state.position)
+
+    if (ch === 0x2C/* , */) {
+      readNext = true
+      ch = state.input.charCodeAt(++state.position)
+    } else {
+      readNext = false
+    }
+  }
+
+  throwError(state, 'unexpected end of the stream within a flow collection')
+}
+
+function readBlockScalar (state, nodeIndent) {
+  let folding
+  let chomping = CHOMPING_CLIP
+  let didReadContent = false
+  let detectedIndent = false
+  let textIndent = nodeIndent
+  let emptyLines = 0
+  let atMoreIndented = false
+  let tmp
+
+  let ch = state.input.charCodeAt(state.position)
+
+  if (ch === 0x7C/* | */) {
+    folding = false
+  } else if (ch === 0x3E/* > */) {
+    folding = true
+  } else {
+    return false
+  }
+
+  state.kind = 'scalar'
+  state.result = ''
+
+  while (ch !== 0) {
+    ch = state.input.charCodeAt(++state.position)
+
+    if (ch === 0x2B/* + */ || ch === 0x2D/* - */) {
+      if (CHOMPING_CLIP === chomping) {
+        chomping = (ch === 0x2B/* + */) ? CHOMPING_KEEP : CHOMPING_STRIP
+      } else {
+        throwError(state, 'repeat of a chomping mode identifier')
+      }
+    } else if ((tmp = fromDecimalCode(ch)) >= 0) {
+      if (tmp === 0) {
+        throwError(state, 'bad explicit indentation width of a block scalar; it cannot be less than one')
+      } else if (!detectedIndent) {
+        textIndent = nodeIndent + tmp - 1
+        detectedIndent = true
+      } else {
+        throwError(state, 'repeat of an indentation width identifier')
+      }
+    } else {
+      break
+    }
+  }
+
+  if (isWhiteSpace(ch)) {
+    do { ch = state.input.charCodeAt(++state.position) }
+    while (isWhiteSpace(ch))
+
+    if (ch === 0x23/* # */) {
+      do { ch = state.input.charCodeAt(++state.position) }
+      while (!isEol(ch) && (ch !== 0))
+    }
+  }
+
+  while (ch !== 0) {
+    readLineBreak(state)
+    state.lineIndent = 0
+
+    ch = state.input.charCodeAt(state.position)
+
+    // eslint-disable-next-line no-unmodified-loop-condition
+    while ((!detectedIndent || state.lineIndent < textIndent) &&
+           (ch === 0x20/* Space */)) {
+      state.lineIndent++
+      ch = state.input.charCodeAt(++state.position)
+    }
+
+    if (!detectedIndent && state.lineIndent > textIndent) {
+      textIndent = state.lineIndent
+    }
+
+    if (isEol(ch)) {
+      emptyLines++
+      continue
+    }
+
+    if (!detectedIndent && textIndent === 0) {
+      throwError(state, 'missing indentation for block scalar')
+    }
+
+    // End of the scalar.
+    if (state.lineIndent < textIndent) {
+      // Perform the chomping.
+      if (chomping === CHOMPING_KEEP) {
+        state.result += common.repeat('\n', didReadContent ? 1 + emptyLines : emptyLines)
+      } else if (chomping === CHOMPING_CLIP) {
+        if (didReadContent) { // i.e. only if the scalar is not empty.
+          state.result += '\n'
+        }
+      }
+
+      // Break this `while` cycle and go to the funciton's epilogue.
+      break
+    }
+
+    // Folded style: use fancy rules to handle line breaks.
+    if (folding) {
+      // Lines starting with white space characters (more-indented lines) are not folded.
+      if (isWhiteSpace(ch)) {
+        atMoreIndented = true
+        // except for the first content line (cf. Example 8.1)
+        state.result += common.repeat('\n', didReadContent ? 1 + emptyLines : emptyLines)
+
+      // End of more-indented block.
+      } else if (atMoreIndented) {
+        atMoreIndented = false
+        state.result += common.repeat('\n', emptyLines + 1)
+
+      // Just one line break - perceive as the same line.
+      } else if (emptyLines === 0) {
+        if (didReadContent) { // i.e. only if we have already read some scalar content.
+          state.result += ' '
+        }
+
+      // Several line breaks - perceive as different lines.
+      } else {
+        state.result += common.repeat('\n', emptyLines)
+      }
+
+    // Literal style: just add exact number of line breaks between content lines.
+    } else {
+      // Keep all line breaks except the header line break.
+      state.result += common.repeat('\n', didReadContent ? 1 + emptyLines : emptyLines)
+    }
+
+    didReadContent = true
+    detectedIndent = true
+    emptyLines = 0
+    const captureStart = state.position
+
+    while (!isEol(ch) && (ch !== 0)) {
+      ch = state.input.charCodeAt(++state.position)
+    }
+
+    captureSegment(state, captureStart, state.position, false)
+  }
+
+  return true
+}
+
+function readBlockSequence (state, nodeIndent) {
+  const _tag = state.tag
+  const _anchor = state.anchor
+  const _result = []
+  let detected = false
+
+  // there is a leading tab before this token, so it can't be a block sequence/mapping;
+  // it can still be flow sequence/mapping or a scalar
+  if (state.firstTabInLine !== -1) return false
+
+  if (state.anchor !== null) {
+    storeAnchor(state, state.anchor, _result)
+  }
+
+  let ch = state.input.charCodeAt(state.position)
+
+  while (ch !== 0) {
+    if (state.firstTabInLine !== -1) {
+      state.position = state.firstTabInLine
+      throwError(state, 'tab characters must not be used in indentation')
+    }
+
+    if (ch !== 0x2D/* - */) {
+      break
+    }
+
+    const following = state.input.charCodeAt(state.position + 1)
+
+    if (!isWsOrEol(following)) {
+      break
+    }
+
+    detected = true
+    state.position++
+
+    if (skipSeparationSpace(state, true, -1)) {
+      if (state.lineIndent <= nodeIndent) {
+        _result.push(null)
+        ch = state.input.charCodeAt(state.position)
+        continue
+      }
+    }
+
+    const _line = state.line
+    composeNode(state, nodeIndent, CONTEXT_BLOCK_IN, false, true)
+    _result.push(state.result)
+    skipSeparationSpace(state, true, -1)
+
+    ch = state.input.charCodeAt(state.position)
+
+    if ((state.line === _line || state.lineIndent > nodeIndent) && (ch !== 0)) {
+      throwError(state, 'bad indentation of a sequence entry')
+    } else if (state.lineIndent < nodeIndent) {
+      break
+    }
+  }
+
+  if (detected) {
+    state.tag = _tag
+    state.anchor = _anchor
+    state.kind = 'sequence'
+    state.result = _result
+    return true
+  }
+  return false
+}
+
+function readBlockMapping (state, nodeIndent, flowIndent) {
+  let allowCompact
+  let _keyLine
+  let _keyLineStart
+  let _keyPos
+  const _tag = state.tag
+  const _anchor = state.anchor
+  const _result = {}
+  const overridableKeys = Object.create(null)
+  let keyTag = null
+  let keyNode = null
+  let valueNode = null
+  let atExplicitKey = false
+  let detected = false
+
+  // there is a leading tab before this token, so it can't be a block sequence/mapping;
+  // it can still be flow sequence/mapping or a scalar
+  if (state.firstTabInLine !== -1) return false
+
+  if (state.anchor !== null) {
+    storeAnchor(state, state.anchor, _result)
+  }
+
+  let ch = state.input.charCodeAt(state.position)
+
+  while (ch !== 0) {
+    if (!atExplicitKey && state.firstTabInLine !== -1) {
+      state.position = state.firstTabInLine
+      throwError(state, 'tab characters must not be used in indentation')
+    }
+
+    const following = state.input.charCodeAt(state.position + 1)
+    const _line = state.line // Save the current line.
+
+    //
+    // Explicit notation case. There are two separate blocks:
+    // first for the key (denoted by "?") and second for the value (denoted by ":")
+    //
+    if ((ch === 0x3F/* ? */ || ch === 0x3A/* : */) && isWsOrEol(following)) {
+      if (ch === 0x3F/* ? */) {
+        if (atExplicitKey) {
+          storeMappingPair(state, _result, overridableKeys, keyTag, keyNode, null, _keyLine, _keyLineStart, _keyPos)
+          keyTag = keyNode = valueNode = null
+        }
+
+        detected = true
+        atExplicitKey = true
+        allowCompact = true
+      } else if (atExplicitKey) {
+        // i.e. 0x3A/* : */ === character after the explicit key.
+        atExplicitKey = false
+        allowCompact = true
+      } else {
+        throwError(state, 'incomplete explicit mapping pair; a key node is missed; or followed by a non-tabulated empty line')
+      }
+
+      state.position += 1
+      ch = following
+
+    //
+    // Implicit notation case. Flow-style node as the key first, then ":", and the value.
+    //
+    } else {
+      _keyLine = state.line
+      _keyLineStart = state.lineStart
+      _keyPos = state.position
+
+      if (!composeNode(state, flowIndent, CONTEXT_FLOW_OUT, false, true)) {
+        // Neither implicit nor explicit notation.
+        // Reading is done. Go to the epilogue.
+        break
+      }
+
+      if (state.line === _line) {
+        ch = state.input.charCodeAt(state.position)
+
+        while (isWhiteSpace(ch)) {
+          ch = state.input.charCodeAt(++state.position)
+        }
+
+        if (ch === 0x3A/* : */) {
+          ch = state.input.charCodeAt(++state.position)
+
+          if (!isWsOrEol(ch)) {
+            throwError(state, 'a whitespace character is expected after the key-value separator within a block mapping')
+          }
+
+          if (atExplicitKey) {
+            storeMappingPair(state, _result, overridableKeys, keyTag, keyNode, null, _keyLine, _keyLineStart, _keyPos)
+            keyTag = keyNode = valueNode = null
+          }
+
+          detected = true
+          atExplicitKey = false
+          allowCompact = false
+          keyTag = state.tag
+          keyNode = state.result
+        } else if (detected) {
+          throwError(state, 'can not read an implicit mapping pair; a colon is missed')
+        } else {
+          state.tag = _tag
+          state.anchor = _anchor
+          return true // Keep the result of `composeNode`.
+        }
+      } else if (detected) {
+        throwError(state, 'can not read a block mapping entry; a multiline key may not be an implicit key')
+      } else {
+        state.tag = _tag
+        state.anchor = _anchor
+        return true // Keep the result of `composeNode`.
+      }
+    }
+
+    //
+    // Common reading code for both explicit and implicit notations.
+    //
+    if (state.line === _line || state.lineIndent > nodeIndent) {
+      if (atExplicitKey) {
+        _keyLine = state.line
+        _keyLineStart = state.lineStart
+        _keyPos = state.position
+      }
+
+      if (composeNode(state, nodeIndent, CONTEXT_BLOCK_OUT, true, allowCompact)) {
+        if (atExplicitKey) {
+          keyNode = state.result
+        } else {
+          valueNode = state.result
+        }
+      }
+
+      if (!atExplicitKey) {
+        storeMappingPair(state, _result, overridableKeys, keyTag, keyNode, valueNode, _keyLine, _keyLineStart, _keyPos)
+        keyTag = keyNode = valueNode = null
+      }
+
+      skipSeparationSpace(state, true, -1)
+      ch = state.input.charCodeAt(state.position)
+    }
+
+    if ((state.line === _line || state.lineIndent > nodeIndent) && (ch !== 0)) {
+      throwError(state, 'bad indentation of a mapping entry')
+    } else if (state.lineIndent < nodeIndent) {
+      break
+    }
+  }
+
+  //
+  // Epilogue.
+  //
+
+  // Special case: last mapping's node contains only the key in explicit notation.
+  if (atExplicitKey) {
+    storeMappingPair(state, _result, overridableKeys, keyTag, keyNode, null, _keyLine, _keyLineStart, _keyPos)
+  }
+
+  // Expose the resulting mapping.
+  if (detected) {
+    state.tag = _tag
+    state.anchor = _anchor
+    state.kind = 'mapping'
+    state.result = _result
+  }
+
+  return detected
+}
+
+function readTagProperty (state) {
+  let isVerbatim = false
+  let isNamed = false
+  let tagHandle
+  let tagName
+
+  let ch = state.input.charCodeAt(state.position)
+
+  if (ch !== 0x21/* ! */) return false
+
+  if (state.tag !== null) {
+    throwError(state, 'duplication of a tag property')
+  }
+
+  ch = state.input.charCodeAt(++state.position)
+
+  if (ch === 0x3C/* < */) {
+    isVerbatim = true
+    ch = state.input.charCodeAt(++state.position)
+  } else if (ch === 0x21/* ! */) {
+    isNamed = true
+    tagHandle = '!!'
+    ch = state.input.charCodeAt(++state.position)
+  } else {
+    tagHandle = '!'
+  }
+
+  let _position = state.position
+
+  if (isVerbatim) {
+    do { ch = state.input.charCodeAt(++state.position) }
+    while (ch !== 0 && ch !== 0x3E/* > */)
+
+    if (state.position < state.length) {
+      tagName = state.input.slice(_position, state.position)
+      ch = state.input.charCodeAt(++state.position)
+    } else {
+      throwError(state, 'unexpected end of the stream within a verbatim tag')
+    }
+  } else {
+    while (ch !== 0 && !isWsOrEol(ch)) {
+      if (ch === 0x21/* ! */) {
+        if (!isNamed) {
+          tagHandle = state.input.slice(_position - 1, state.position + 1)
+
+          if (!PATTERN_TAG_HANDLE.test(tagHandle)) {
+            throwError(state, 'named tag handle cannot contain such characters')
+          }
+
+          isNamed = true
+          _position = state.position + 1
+        } else {
+          throwError(state, 'tag suffix cannot contain exclamation marks')
+        }
+      }
+
+      ch = state.input.charCodeAt(++state.position)
+    }
+
+    tagName = state.input.slice(_position, state.position)
+
+    if (PATTERN_FLOW_INDICATORS.test(tagName)) {
+      throwError(state, 'tag suffix cannot contain flow indicator characters')
+    }
+  }
+
+  if (tagName && !PATTERN_TAG_URI.test(tagName)) {
+    throwError(state, 'tag name cannot contain such characters: ' + tagName)
+  }
+
+  try {
+    tagName = decodeURIComponent(tagName)
+  } catch (err) {
+    throwError(state, 'tag name is malformed: ' + tagName)
+  }
+
+  if (isVerbatim) {
+    state.tag = tagName
+  } else if (_hasOwnProperty.call(state.tagMap, tagHandle)) {
+    state.tag = state.tagMap[tagHandle] + tagName
+  } else if (tagHandle === '!') {
+    state.tag = '!' + tagName
+  } else if (tagHandle === '!!') {
+    state.tag = 'tag:yaml.org,2002:' + tagName
+  } else {
+    throwError(state, 'undeclared tag handle "' + tagHandle + '"')
+  }
+
+  return true
+}
+
+function readAnchorProperty (state) {
+  let ch = state.input.charCodeAt(state.position)
+
+  if (ch !== 0x26/* & */) return false
+
+  if (state.anchor !== null) {
+    throwError(state, 'duplication of an anchor property')
+  }
+
+  ch = state.input.charCodeAt(++state.position)
+  const _position = state.position
+
+  while (ch !== 0 && !isWsOrEol(ch) && !isFlowIndicator(ch)) {
+    ch = state.input.charCodeAt(++state.position)
+  }
+
+  if (state.position === _position) {
+    throwError(state, 'name of an anchor node must contain at least one character')
+  }
+
+  state.anchor = state.input.slice(_position, state.position)
+  return true
+}
+
+function readAlias (state) {
+  let ch = state.input.charCodeAt(state.position)
+
+  if (ch !== 0x2A/* * */) return false
+
+  ch = state.input.charCodeAt(++state.position)
+  const _position = state.position
+
+  while (ch !== 0 && !isWsOrEol(ch) && !isFlowIndicator(ch)) {
+    ch = state.input.charCodeAt(++state.position)
+  }
+
+  if (state.position === _position) {
+    throwError(state, 'name of an alias node must contain at least one character')
+  }
+
+  const alias = state.input.slice(_position, state.position)
+
+  if (!_hasOwnProperty.call(state.anchorMap, alias)) {
+    throwError(state, 'unidentified alias "' + alias + '"')
+  }
+
+  state.result = state.anchorMap[alias]
+  skipSeparationSpace(state, true, -1)
+  return true
+}
+
+function tryReadBlockMappingFromProperty (state, propertyStart, nodeIndent, flowIndent) {
+  const fallbackState = snapshotState(state)
+
+  beginAnchorTransaction(state)
+  restoreState(state, propertyStart)
+
+  // Re-read the leading properties as part of the first implicit key, not as
+  // properties of the current node.
+  state.tag = null
+  state.anchor = null
+  state.kind = null
+  state.result = null
+
+  if (readBlockMapping(state, nodeIndent, flowIndent) && state.kind === 'mapping') {
+    commitAnchorTransaction(state)
+    return true
+  }
+
+  rollbackAnchorTransaction(state)
+  restoreState(state, fallbackState)
+  return false
+}
+
+function composeNode (state, parentIndent, nodeContext, allowToSeek, allowCompact) {
+  let allowBlockScalars
+  let allowBlockCollections
+  let indentStatus = 1 // 1: this>parent, 0: this=parent, -1: this<parent
+  let atNewLine = false
+  let hasContent = false
+  let propertyStart = null
+  let type
+  let flowIndent
+  let blockIndent
+
+  if (state.depth >= state.maxDepth) {
+    throwError(state, 'nesting exceeded maxDepth (' + state.maxDepth + ')')
+  }
+
+  state.depth += 1
+
+  if (state.listener !== null) {
+    state.listener('open', state)
+  }
+
+  state.tag = null
+  state.anchor = null
+  state.kind = null
+  state.result = null
+
+  const allowBlockStyles = allowBlockScalars = allowBlockCollections =
+    CONTEXT_BLOCK_OUT === nodeContext ||
+    CONTEXT_BLOCK_IN === nodeContext
+
+  if (allowToSeek) {
+    if (skipSeparationSpace(state, true, -1)) {
+      atNewLine = true
+
+      if (state.lineIndent > parentIndent) {
+        indentStatus = 1
+      } else if (state.lineIndent === parentIndent) {
+        indentStatus = 0
+      } else if (state.lineIndent < parentIndent) {
+        indentStatus = -1
+      }
+    }
+  }
+
+  if (indentStatus === 1) {
+    while (true) {
+      const ch = state.input.charCodeAt(state.position)
+      const propertyState = snapshotState(state)
+
+      // A duplicate property token after a line break can be the first key of
+      // a nested block mapping, e.g. `!!map\n  !!str key: value`.
+      if (atNewLine &&
+          ((ch === 0x21/* ! */ && state.tag !== null) ||
+           (ch === 0x26/* & */ && state.anchor !== null))) {
+        break
+      }
+
+      if (!readTagProperty(state) && !readAnchorProperty(state)) {
+        break
+      }
+
+      if (propertyStart === null) {
+        propertyStart = propertyState
+      }
+
+      if (skipSeparationSpace(state, true, -1)) {
+        atNewLine = true
+        allowBlockCollections = allowBlockStyles
+
+        if (state.lineIndent > parentIndent) {
+          indentStatus = 1
+        } else if (state.lineIndent === parentIndent) {
+          indentStatus = 0
+        } else if (state.lineIndent < parentIndent) {
+          indentStatus = -1
+        }
+      } else {
+        allowBlockCollections = false
+      }
+    }
+  }
+
+  if (allowBlockCollections) {
+    allowBlockCollections = atNewLine || allowCompact
+  }
+
+  if (indentStatus === 1 || CONTEXT_BLOCK_OUT === nodeContext) {
+    if (CONTEXT_FLOW_IN === nodeContext || CONTEXT_FLOW_OUT === nodeContext) {
+      flowIndent = parentIndent
+    } else {
+      flowIndent = parentIndent + 1
+    }
+
+    blockIndent = state.position - state.lineStart
+
+    if (indentStatus === 1) {
+      if ((allowBlockCollections &&
+          (readBlockSequence(state, blockIndent) || readBlockMapping(state, blockIndent, flowIndent))) ||
+          readFlowCollection(state, flowIndent)) {
+        hasContent = true
+      } else {
+        const ch = state.input.charCodeAt(state.position)
+
+        if (propertyStart !== null && allowBlockStyles && !allowBlockCollections &&
+            ch !== 0x7C/* | */ && ch !== 0x3E/* > */ &&
+            tryReadBlockMappingFromProperty(
+              state,
+              propertyStart,
+              propertyStart.position - propertyStart.lineStart,
+              flowIndent
+            )) {
+          hasContent = true
+        } else if ((allowBlockScalars && readBlockScalar(state, flowIndent)) ||
+            readSingleQuotedScalar(state, flowIndent) ||
+            readDoubleQuotedScalar(state, flowIndent)) {
+          hasContent = true
+        } else if (readAlias(state)) {
+          hasContent = true
+
+          if (state.tag !== null || state.anchor !== null) {
+            throwError(state, 'alias node should not have any properties')
+          }
+        } else if (readPlainScalar(state, flowIndent, CONTEXT_FLOW_IN === nodeContext)) {
+          hasContent = true
+
+          if (state.tag === null) {
+            state.tag = '?'
+          }
+        }
+
+        if (state.anchor !== null) {
+          storeAnchor(state, state.anchor, state.result)
+        }
+      }
+    } else if (indentStatus === 0) {
+      // Special case: block sequences are allowed to have same indentation level as the parent.
+      // http://www.yaml.org/spec/1.2/spec.html#id2799784
+      hasContent = allowBlockCollections && readBlockSequence(state, blockIndent)
+    }
+  }
+
+  if (state.tag === null) {
+    if (state.anchor !== null) {
+      storeAnchor(state, state.anchor, state.result)
+    }
+  } else if (state.tag === '?') {
+    // Implicit resolving is not allowed for non-scalar types, and '?'
+    // non-specific tag is only automatically assigned to plain scalars.
+    //
+    // We only need to check kind conformity in case user explicitly assigns '?'
+    // tag, for example like this: "!<?> [0]"
+    //
+    if (state.result !== null && state.kind !== 'scalar') {
+      throwError(state, 'unacceptable node kind for !<?> tag; it should be "scalar", not "' + state.kind + '"')
+    }
+
+    for (let typeIndex = 0, typeQuantity = state.implicitTypes.length; typeIndex < typeQuantity; typeIndex += 1) {
+      type = state.implicitTypes[typeIndex]
+
+      if (type.resolve(state.result)) { // `state.result` updated in resolver if matched
+        state.result = type.construct(state.result)
+        state.tag = type.tag
+        if (state.anchor !== null) {
+          storeAnchor(state, state.anchor, state.result)
+        }
+        break
+      }
+    }
+  } else if (state.tag !== '!') {
+    if (_hasOwnProperty.call(state.typeMap[state.kind || 'fallback'], state.tag)) {
+      type = state.typeMap[state.kind || 'fallback'][state.tag]
+    } else {
+      // looking for multi type
+      type = null
+      const typeList = state.typeMap.multi[state.kind || 'fallback']
+
+      for (let typeIndex = 0, typeQuantity = typeList.length; typeIndex < typeQuantity; typeIndex += 1) {
+        if (state.tag.slice(0, typeList[typeIndex].tag.length) === typeList[typeIndex].tag) {
+          type = typeList[typeIndex]
+          break
+        }
+      }
+    }
+
+    if (!type) {
+      throwError(state, 'unknown tag !<' + state.tag + '>')
+    }
+
+    if (state.result !== null && type.kind !== state.kind) {
+      throwError(state, 'unacceptable node kind for !<' + state.tag + '> tag; it should be "' + type.kind + '", not "' + state.kind + '"')
+    }
+
+    if (!type.resolve(state.result, state.tag)) { // `state.result` updated in resolver if matched
+      throwError(state, 'cannot resolve a node with !<' + state.tag + '> explicit tag')
+    } else {
+      state.result = type.construct(state.result, state.tag)
+      if (state.anchor !== null) {
+        storeAnchor(state, state.anchor, state.result)
+      }
+    }
+  }
+
+  if (state.listener !== null) {
+    state.listener('close', state)
+  }
+
+  state.depth -= 1
+  return state.tag !== null || state.anchor !== null || hasContent
+}
+
+function readDocument (state) {
+  const documentStart = state.position
+  let hasDirectives = false
+  let ch
+
+  state.version = null
+  state.checkLineBreaks = state.legacy
+  state.tagMap = Object.create(null)
+  state.anchorMap = Object.create(null)
+
+  while ((ch = state.input.charCodeAt(state.position)) !== 0) {
+    skipSeparationSpace(state, true, -1)
+
+    ch = state.input.charCodeAt(state.position)
+
+    if (state.lineIndent > 0 || ch !== 0x25/* % */) {
+      break
+    }
+
+    hasDirectives = true
+    ch = state.input.charCodeAt(++state.position)
+    let _position = state.position
+
+    while (ch !== 0 && !isWsOrEol(ch)) {
+      ch = state.input.charCodeAt(++state.position)
+    }
+
+    const directiveName = state.input.slice(_position, state.position)
+    const directiveArgs = []
+
+    if (directiveName.length < 1) {
+      throwError(state, 'directive name must not be less than one character in length')
+    }
+
+    while (ch !== 0) {
+      while (isWhiteSpace(ch)) {
+        ch = state.input.charCodeAt(++state.position)
+      }
+
+      if (ch === 0x23/* # */) {
+        do { ch = state.input.charCodeAt(++state.position) }
+        while (ch !== 0 && !isEol(ch))
+        break
+      }
+
+      if (isEol(ch)) break
+
+      _position = state.position
+
+      while (ch !== 0 && !isWsOrEol(ch)) {
+        ch = state.input.charCodeAt(++state.position)
+      }
+
+      directiveArgs.push(state.input.slice(_position, state.position))
+    }
+
+    if (ch !== 0) readLineBreak(state)
+
+    if (_hasOwnProperty.call(directiveHandlers, directiveName)) {
+      directiveHandlers[directiveName](state, directiveName, directiveArgs)
+    } else {
+      throwWarning(state, 'unknown document directive "' + directiveName + '"')
+    }
+  }
+
+  skipSeparationSpace(state, true, -1)
+
+  if (state.lineIndent === 0 &&
+      state.input.charCodeAt(state.position) === 0x2D/* - */ &&
+      state.input.charCodeAt(state.position + 1) === 0x2D/* - */ &&
+      state.input.charCodeAt(state.position + 2) === 0x2D/* - */) {
+    state.position += 3
+    skipSeparationSpace(state, true, -1)
+  } else if (hasDirectives) {
+    throwError(state, 'directives end mark is expected')
+  }
+
+  composeNode(state, state.lineIndent - 1, CONTEXT_BLOCK_OUT, false, true)
+  skipSeparationSpace(state, true, -1)
+
+  if (state.checkLineBreaks &&
+      PATTERN_NON_ASCII_LINE_BREAKS.test(state.input.slice(documentStart, state.position))) {
+    throwWarning(state, 'non-ASCII line breaks are interpreted as content')
+  }
+
+  state.documents.push(state.result)
+
+  if (state.position === state.lineStart && testDocumentSeparator(state)) {
+    if (state.input.charCodeAt(state.position) === 0x2E/* . */) {
+      state.position += 3
+      skipSeparationSpace(state, true, -1)
+    }
+    return
+  }
+
+  if (state.position < (state.length - 1)) {
+    throwError(state, 'end of the stream or a document separator is expected')
+  }
+}
+
+function loadDocuments (input, options) {
+  input = String(input)
+  options = options || {}
+
+  if (input.length !== 0) {
+    // Add tailing `\n` if not exists
+    if (input.charCodeAt(input.length - 1) !== 0x0A/* LF */ &&
+        input.charCodeAt(input.length - 1) !== 0x0D/* CR */) {
+      input += '\n'
+    }
+
+    // Strip BOM
+    if (input.charCodeAt(0) === 0xFEFF) {
+      input = input.slice(1)
+    }
+  }
+
+  const state = new State(input, options)
+
+  const nullpos = input.indexOf('\0')
+
+  if (nullpos !== -1) {
+    state.position = nullpos
+    throwError(state, 'null byte is not allowed in input')
+  }
+
+  // Use 0 as string terminator. That significantly simplifies bounds check.
+  state.input += '\0'
+
+  while (state.input.charCodeAt(state.position) === 0x20/* Space */) {
+    state.lineIndent += 1
+    state.position += 1
+  }
+
+  while (state.position < (state.length - 1)) {
+    readDocument(state)
+  }
+
+  return state.documents
+}
+
+function loadAll (input, iterator, options) {
+  if (iterator !== null && typeof iterator === 'object' && typeof options === 'undefined') {
+    options = iterator
+    iterator = null
+  }
+
+  const documents = loadDocuments(input, options)
+
+  if (typeof iterator !== 'function') {
+    return documents
+  }
+
+  for (let index = 0, length = documents.length; index < length; index += 1) {
+    iterator(documents[index])
+  }
+}
+
+function load (input, options) {
+  const documents = loadDocuments(input, options)
+
+  if (documents.length === 0) {
+    return undefined
+  } else if (documents.length === 1) {
+    return documents[0]
+  }
+  throw new YAMLException('expected a single document in the stream, but found more')
+}
+
+module.exports.loadAll = loadAll
+module.exports.load = load
+
+
+/***/ }),
+
+/***/ 5341:
+/***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
+
+"use strict";
+
+
+const YAMLException = __nccwpck_require__(8621)
+const Type = __nccwpck_require__(7978)
+
+function compileList (schema, name) {
+  const result = []
+
+  schema[name].forEach(function (currentType) {
+    let newIndex = result.length
+
+    result.forEach(function (previousType, previousIndex) {
+      if (previousType.tag === currentType.tag &&
+          previousType.kind === currentType.kind &&
+          previousType.multi === currentType.multi) {
+        newIndex = previousIndex
+      }
+    })
+
+    result[newIndex] = currentType
+  })
+
+  return result
+}
+
+function compileMap (/* lists... */) {
+  const result = {
+    scalar: {},
+    sequence: {},
+    mapping: {},
+    fallback: {},
+    multi: {
+      scalar: [],
+      sequence: [],
+      mapping: [],
+      fallback: []
+    }
+  }
+  function collectType (type) {
+    if (type.multi) {
+      result.multi[type.kind].push(type)
+      result.multi['fallback'].push(type)
+    } else {
+      result[type.kind][type.tag] = result['fallback'][type.tag] = type
+    }
+  }
+
+  for (let index = 0, length = arguments.length; index < length; index += 1) {
+    arguments[index].forEach(collectType)
+  }
+  return result
+}
+
+function Schema (definition) {
+  return this.extend(definition)
+}
+
+Schema.prototype.extend = function extend (definition) {
+  let implicit = []
+  let explicit = []
+
+  if (definition instanceof Type) {
+    // Schema.extend(type)
+    explicit.push(definition)
+  } else if (Array.isArray(definition)) {
+    // Schema.extend([ type1, type2, ... ])
+    explicit = explicit.concat(definition)
+  } else if (definition && (Array.isArray(definition.implicit) || Array.isArray(definition.explicit))) {
+    // Schema.extend({ explicit: [ type1, type2, ... ], implicit: [ type1, type2, ... ] })
+    if (definition.implicit) implicit = implicit.concat(definition.implicit)
+    if (definition.explicit) explicit = explicit.concat(definition.explicit)
+  } else {
+    throw new YAMLException('Schema.extend argument should be a Type, [ Type ], ' +
+      'or a schema definition ({ implicit: [...], explicit: [...] })')
+  }
+
+  implicit.forEach(function (type) {
+    if (!(type instanceof Type)) {
+      throw new YAMLException('Specified list of YAML types (or a single Type object) contains a non-Type object.')
+    }
+
+    if (type.loadKind && type.loadKind !== 'scalar') {
+      throw new YAMLException('There is a non-scalar type in the implicit list of a schema. Implicit resolving of such types is not supported.')
+    }
+
+    if (type.multi) {
+      throw new YAMLException('There is a multi type in the implicit list of a schema. Multi tags can only be listed as explicit.')
+    }
+  })
+
+  explicit.forEach(function (type) {
+    if (!(type instanceof Type)) {
+      throw new YAMLException('Specified list of YAML types (or a single Type object) contains a non-Type object.')
+    }
+  })
+
+  const result = Object.create(Schema.prototype)
+
+  result.implicit = (this.implicit || []).concat(implicit)
+  result.explicit = (this.explicit || []).concat(explicit)
+
+  result.compiledImplicit = compileList(result, 'implicit')
+  result.compiledExplicit = compileList(result, 'explicit')
+  result.compiledTypeMap = compileMap(result.compiledImplicit, result.compiledExplicit)
+
+  return result
+}
+
+module.exports = Schema
+
+
+/***/ }),
+
+/***/ 3451:
+/***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
+
+"use strict";
+// Standard YAML's Core schema.
+// http://www.yaml.org/spec/1.2/spec.html#id2804923
+//
+// NOTE: JS-YAML does not support schema-specific tag resolution restrictions.
+// So, Core schema has no distinctions from JSON schema is JS-YAML.
+
+
+
+module.exports = __nccwpck_require__(9694)
+
+
+/***/ }),
+
+/***/ 1535:
+/***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
+
+"use strict";
+// JS-YAML's default schema for `safeLoad` function.
+// It is not described in the YAML specification.
+//
+// This schema is based on standard YAML's Core schema and includes most of
+// extra types described at YAML tag repository. (http://yaml.org/type/)
+
+
+
+module.exports = (__nccwpck_require__(3451).extend)({
+  implicit: [
+    __nccwpck_require__(7477),
+    __nccwpck_require__(1645)
+  ],
+  explicit: [
+    __nccwpck_require__(7192),
+    __nccwpck_require__(4044),
+    __nccwpck_require__(7544),
+    __nccwpck_require__(2165)
+  ]
+})
+
+
+/***/ }),
+
+/***/ 1425:
+/***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
+
+"use strict";
+// Standard YAML's Failsafe schema.
+// http://www.yaml.org/spec/1.2/spec.html#id2802346
+
+
+
+const Schema = __nccwpck_require__(5341)
+
+module.exports = new Schema({
+  explicit: [
+    __nccwpck_require__(1438),
+    __nccwpck_require__(3674),
+    __nccwpck_require__(7435)
+  ]
+})
+
+
+/***/ }),
+
+/***/ 9694:
+/***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
+
+"use strict";
+// Standard YAML's JSON schema.
+// http://www.yaml.org/spec/1.2/spec.html#id2803231
+//
+// NOTE: JS-YAML does not support schema-specific tag resolution restrictions.
+// So, this schema is not such strict as defined in the YAML specification.
+// It allows numbers in binary notaion, use `Null` and `NULL` as `null`, etc.
+
+
+
+module.exports = (__nccwpck_require__(1425).extend)({
+  implicit: [
+    __nccwpck_require__(5056),
+    __nccwpck_require__(1353),
+    __nccwpck_require__(1792),
+    __nccwpck_require__(815)
+  ]
+})
+
+
+/***/ }),
+
+/***/ 3925:
+/***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
+
+"use strict";
+
+
+const common = __nccwpck_require__(55)
+
+// get snippet for a single line, respecting maxLength
+function getLine (buffer, lineStart, lineEnd, position, maxLineLength) {
+  let head = ''
+  let tail = ''
+  const maxHalfLength = Math.floor(maxLineLength / 2) - 1
+
+  if (position - lineStart > maxHalfLength) {
+    head = ' ... '
+    lineStart = position - maxHalfLength + head.length
+  }
+
+  if (lineEnd - position > maxHalfLength) {
+    tail = ' ...'
+    lineEnd = position + maxHalfLength - tail.length
+  }
+
+  return {
+    str: head + buffer.slice(lineStart, lineEnd).replace(/\t/g, '→') + tail,
+    pos: position - lineStart + head.length // relative position
+  }
+}
+
+function padStart (string, max) {
+  return common.repeat(' ', max - string.length) + string
+}
+
+function makeSnippet (mark, options) {
+  options = Object.create(options || null)
+
+  if (!mark.buffer) return null
+
+  if (!options.maxLength) options.maxLength = 79
+  if (typeof options.indent !== 'number') options.indent = 1
+  if (typeof options.linesBefore !== 'number') options.linesBefore = 3
+  if (typeof options.linesAfter !== 'number') options.linesAfter = 2
+
+  const re = /\r?\n|\r|\0/g
+  const lineStarts = [0]
+  const lineEnds = []
+  let match
+  let foundLineNo = -1
+
+  while ((match = re.exec(mark.buffer))) {
+    lineEnds.push(match.index)
+    lineStarts.push(match.index + match[0].length)
+
+    if (mark.position <= match.index && foundLineNo < 0) {
+      foundLineNo = lineStarts.length - 2
+    }
+  }
+
+  if (foundLineNo < 0) foundLineNo = lineStarts.length - 1
+
+  let result = ''
+  const lineNoLength = Math.min(mark.line + options.linesAfter, lineEnds.length).toString().length
+  const maxLineLength = options.maxLength - (options.indent + lineNoLength + 3)
+
+  for (let i = 1; i <= options.linesBefore; i++) {
+    if (foundLineNo - i < 0) break
+    const line = getLine(
+      mark.buffer,
+      lineStarts[foundLineNo - i],
+      lineEnds[foundLineNo - i],
+      mark.position - (lineStarts[foundLineNo] - lineStarts[foundLineNo - i]),
+      maxLineLength
+    )
+    result = common.repeat(' ', options.indent) + padStart((mark.line - i + 1).toString(), lineNoLength) +
+      ' | ' + line.str + '\n' + result
+  }
+
+  const line = getLine(mark.buffer, lineStarts[foundLineNo], lineEnds[foundLineNo], mark.position, maxLineLength)
+  result += common.repeat(' ', options.indent) + padStart((mark.line + 1).toString(), lineNoLength) +
+    ' | ' + line.str + '\n'
+  result += common.repeat('-', options.indent + lineNoLength + 3 + line.pos) + '^' + '\n'
+
+  for (let i = 1; i <= options.linesAfter; i++) {
+    if (foundLineNo + i >= lineEnds.length) break
+    const line = getLine(
+      mark.buffer,
+      lineStarts[foundLineNo + i],
+      lineEnds[foundLineNo + i],
+      mark.position - (lineStarts[foundLineNo] - lineStarts[foundLineNo + i]),
+      maxLineLength
+    )
+    result += common.repeat(' ', options.indent) + padStart((mark.line + i + 1).toString(), lineNoLength) +
+      ' | ' + line.str + '\n'
+  }
+
+  return result.replace(/\n$/, '')
+}
+
+module.exports = makeSnippet
+
+
+/***/ }),
+
+/***/ 7978:
+/***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
+
+"use strict";
+
+
+const YAMLException = __nccwpck_require__(8621)
+
+const TYPE_CONSTRUCTOR_OPTIONS = [
+  'kind',
+  'multi',
+  'resolve',
+  'construct',
+  'instanceOf',
+  'predicate',
+  'represent',
+  'representName',
+  'defaultStyle',
+  'styleAliases'
+]
+
+const YAML_NODE_KINDS = [
+  'scalar',
+  'sequence',
+  'mapping'
+]
+
+function compileStyleAliases (map) {
+  const result = {}
+
+  if (map !== null) {
+    Object.keys(map).forEach(function (style) {
+      map[style].forEach(function (alias) {
+        result[String(alias)] = style
+      })
+    })
+  }
+
+  return result
+}
+
+function Type (tag, options) {
+  options = options || {}
+
+  Object.keys(options).forEach(function (name) {
+    if (TYPE_CONSTRUCTOR_OPTIONS.indexOf(name) === -1) {
+      throw new YAMLException('Unknown option "' + name + '" is met in definition of "' + tag + '" YAML type.')
+    }
+  })
+
+  // TODO: Add tag format check.
+  this.options = options // keep original options in case user wants to extend this type later
+  this.tag = tag
+  this.kind = options['kind'] || null
+  this.resolve = options['resolve'] || function () { return true }
+  this.construct = options['construct'] || function (data) { return data }
+  this.instanceOf = options['instanceOf'] || null
+  this.predicate = options['predicate'] || null
+  this.represent = options['represent'] || null
+  this.representName = options['representName'] || null
+  this.defaultStyle = options['defaultStyle'] || null
+  this.multi = options['multi'] || false
+  this.styleAliases = compileStyleAliases(options['styleAliases'] || null)
+
+  if (YAML_NODE_KINDS.indexOf(this.kind) === -1) {
+    throw new YAMLException('Unknown kind "' + this.kind + '" is specified for "' + tag + '" YAML type.')
+  }
+}
+
+module.exports = Type
+
+
+/***/ }),
+
+/***/ 7192:
+/***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
+
+"use strict";
+
+
+const Type = __nccwpck_require__(7978)
+
+// [ 64, 65, 66 ] -> [ padding, CR, LF ]
+const BASE64_MAP = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=\n\r'
+
+function resolveYamlBinary (data) {
+  if (data === null) return false
+
+  let bitlen = 0
+  const max = data.length
+  const map = BASE64_MAP
+
+  // Convert one by one.
+  for (let idx = 0; idx < max; idx++) {
+    const code = map.indexOf(data.charAt(idx))
+
+    // Skip CR/LF
+    if (code > 64) continue
+
+    // Fail on illegal characters
+    if (code < 0) return false
+
+    bitlen += 6
+  }
+
+  // If there are any bits left, source was corrupted
+  return (bitlen % 8) === 0
+}
+
+function constructYamlBinary (data) {
+  const input = data.replace(/[\r\n=]/g, '') // remove CR/LF & padding to simplify scan
+  const max = input.length
+  const map = BASE64_MAP
+  let bits = 0
+  const result = []
+
+  // Collect by 6*4 bits (3 bytes)
+
+  for (let idx = 0; idx < max; idx++) {
+    if ((idx % 4 === 0) && idx) {
+      result.push((bits >> 16) & 0xFF)
+      result.push((bits >> 8) & 0xFF)
+      result.push(bits & 0xFF)
+    }
+
+    bits = (bits << 6) | map.indexOf(input.charAt(idx))
+  }
+
+  // Dump tail
+
+  const tailbits = (max % 4) * 6
+
+  if (tailbits === 0) {
+    result.push((bits >> 16) & 0xFF)
+    result.push((bits >> 8) & 0xFF)
+    result.push(bits & 0xFF)
+  } else if (tailbits === 18) {
+    result.push((bits >> 10) & 0xFF)
+    result.push((bits >> 2) & 0xFF)
+  } else if (tailbits === 12) {
+    result.push((bits >> 4) & 0xFF)
+  }
+
+  return new Uint8Array(result)
+}
+
+function representYamlBinary (object /*, style */) {
+  let result = ''
+  let bits = 0
+  const max = object.length
+  const map = BASE64_MAP
+
+  // Convert every three bytes to 4 ASCII characters.
+
+  for (let idx = 0; idx < max; idx++) {
+    if ((idx % 3 === 0) && idx) {
+      result += map[(bits >> 18) & 0x3F]
+      result += map[(bits >> 12) & 0x3F]
+      result += map[(bits >> 6) & 0x3F]
+      result += map[bits & 0x3F]
+    }
+
+    bits = (bits << 8) + object[idx]
+  }
+
+  // Dump tail
+
+  const tail = max % 3
+
+  if (tail === 0) {
+    result += map[(bits >> 18) & 0x3F]
+    result += map[(bits >> 12) & 0x3F]
+    result += map[(bits >> 6) & 0x3F]
+    result += map[bits & 0x3F]
+  } else if (tail === 2) {
+    result += map[(bits >> 10) & 0x3F]
+    result += map[(bits >> 4) & 0x3F]
+    result += map[(bits << 2) & 0x3F]
+    result += map[64]
+  } else if (tail === 1) {
+    result += map[(bits >> 2) & 0x3F]
+    result += map[(bits << 4) & 0x3F]
+    result += map[64]
+    result += map[64]
+  }
+
+  return result
+}
+
+function isBinary (obj) {
+  return Object.prototype.toString.call(obj) === '[object Uint8Array]'
+}
+
+module.exports = new Type('tag:yaml.org,2002:binary', {
+  kind: 'scalar',
+  resolve: resolveYamlBinary,
+  construct: constructYamlBinary,
+  predicate: isBinary,
+  represent: representYamlBinary
+})
+
+
+/***/ }),
+
+/***/ 1353:
+/***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
+
+"use strict";
+
+
+const Type = __nccwpck_require__(7978)
+
+function resolveYamlBoolean (data) {
+  if (data === null) return false
+
+  const max = data.length
+
+  return (max === 4 && (data === 'true' || data === 'True' || data === 'TRUE')) ||
+         (max === 5 && (data === 'false' || data === 'False' || data === 'FALSE'))
+}
+
+function constructYamlBoolean (data) {
+  return data === 'true' ||
+         data === 'True' ||
+         data === 'TRUE'
+}
+
+function isBoolean (object) {
+  return Object.prototype.toString.call(object) === '[object Boolean]'
+}
+
+module.exports = new Type('tag:yaml.org,2002:bool', {
+  kind: 'scalar',
+  resolve: resolveYamlBoolean,
+  construct: constructYamlBoolean,
+  predicate: isBoolean,
+  represent: {
+    lowercase: function (object) { return object ? 'true' : 'false' },
+    uppercase: function (object) { return object ? 'TRUE' : 'FALSE' },
+    camelcase: function (object) { return object ? 'True' : 'False' }
+  },
+  defaultStyle: 'lowercase'
+})
+
+
+/***/ }),
+
+/***/ 815:
+/***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
+
+"use strict";
+
+
+const common = __nccwpck_require__(55)
+const Type = __nccwpck_require__(7978)
+
+const YAML_FLOAT_PATTERN = new RegExp(
+  // 2.5e4, 2.5 and integers
+  '^(?:[-+]?(?:[0-9]+)(?:\\.[0-9]*)?(?:[eE][-+]?[0-9]+)?' +
+  // .2e4, .2
+  // special case, seems not from spec
+  '|\\.[0-9]+(?:[eE][-+]?[0-9]+)?' +
+  // .inf
+  '|[-+]?\\.(?:inf|Inf|INF)' +
+  // .nan
+  '|\\.(?:nan|NaN|NAN))$')
+
+const YAML_FLOAT_SPECIAL_PATTERN = new RegExp(
+  '^(?:' +
+  // .inf
+  '[-+]?\\.(?:inf|Inf|INF)' +
+  // .nan
+  '|\\.(?:nan|NaN|NAN))$')
+
+function resolveYamlFloat (data) {
+  if (data === null) return false
+
+  if (!YAML_FLOAT_PATTERN.test(data)) {
+    return false
+  }
+
+  if (isFinite(parseFloat(data, 10))) {
+    return true
+  }
+
+  return YAML_FLOAT_SPECIAL_PATTERN.test(data)
+}
+
+function constructYamlFloat (data) {
+  let value = data.toLowerCase()
+  const sign = value[0] === '-' ? -1 : 1
+
+  if ('+-'.indexOf(value[0]) >= 0) {
+    value = value.slice(1)
+  }
+
+  if (value === '.inf') {
+    return (sign === 1) ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY
+  } else if (value === '.nan') {
+    return NaN
+  }
+  return sign * parseFloat(value, 10)
+}
+
+const SCIENTIFIC_WITHOUT_DOT = /^[-+]?[0-9]+e/
+
+function representYamlFloat (object, style) {
+  if (isNaN(object)) {
+    switch (style) {
+      case 'lowercase': return '.nan'
+      case 'uppercase': return '.NAN'
+      case 'camelcase': return '.NaN'
+    }
+  } else if (Number.POSITIVE_INFINITY === object) {
+    switch (style) {
+      case 'lowercase': return '.inf'
+      case 'uppercase': return '.INF'
+      case 'camelcase': return '.Inf'
+    }
+  } else if (Number.NEGATIVE_INFINITY === object) {
+    switch (style) {
+      case 'lowercase': return '-.inf'
+      case 'uppercase': return '-.INF'
+      case 'camelcase': return '-.Inf'
+    }
+  } else if (common.isNegativeZero(object)) {
+    return '-0.0'
+  }
+
+  const res = object.toString(10)
+
+  // JS stringifier can build scientific format without dots: 5e-100,
+  // while YAML requres dot: 5.e-100. Fix it with simple hack
+
+  return SCIENTIFIC_WITHOUT_DOT.test(res) ? res.replace('e', '.e') : res
+}
+
+function isFloat (object) {
+  return (Object.prototype.toString.call(object) === '[object Number]') &&
+         (object % 1 !== 0 || common.isNegativeZero(object))
+}
+
+module.exports = new Type('tag:yaml.org,2002:float', {
+  kind: 'scalar',
+  resolve: resolveYamlFloat,
+  construct: constructYamlFloat,
+  predicate: isFloat,
+  represent: representYamlFloat,
+  defaultStyle: 'lowercase'
+})
+
+
+/***/ }),
+
+/***/ 1792:
+/***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
+
+"use strict";
+
+
+const common = __nccwpck_require__(55)
+const Type = __nccwpck_require__(7978)
+
+function isHexCode (c) {
+  return ((c >= 0x30/* 0 */) && (c <= 0x39/* 9 */)) ||
+         ((c >= 0x41/* A */) && (c <= 0x46/* F */)) ||
+         ((c >= 0x61/* a */) && (c <= 0x66/* f */))
+}
+
+function isOctCode (c) {
+  return ((c >= 0x30/* 0 */) && (c <= 0x37/* 7 */))
+}
+
+function isDecCode (c) {
+  return ((c >= 0x30/* 0 */) && (c <= 0x39/* 9 */))
+}
+
+function resolveYamlInteger (data) {
+  if (data === null) return false
+
+  const max = data.length
+  let index = 0
+  let hasDigits = false
+
+  if (!max) return false
+
+  let ch = data[index]
+
+  // sign
+  if (ch === '-' || ch === '+') {
+    ch = data[++index]
+  }
+
+  if (ch === '0') {
+    // 0
+    if (index + 1 === max) return true
+    ch = data[++index]
+
+    // base 2, base 8, base 16
+
+    if (ch === 'b') {
+      // base 2
+      index++
+
+      for (; index < max; index++) {
+        ch = data[index]
+        if (ch !== '0' && ch !== '1') return false
+        hasDigits = true
+      }
+      return hasDigits && isFinite(parseYamlInteger(data))
+    }
+
+    if (ch === 'x') {
+      // base 16
+      index++
+
+      for (; index < max; index++) {
+        if (!isHexCode(data.charCodeAt(index))) return false
+        hasDigits = true
+      }
+      return hasDigits && isFinite(parseYamlInteger(data))
+    }
+
+    if (ch === 'o') {
+      // base 8
+      index++
+
+      for (; index < max; index++) {
+        if (!isOctCode(data.charCodeAt(index))) return false
+        hasDigits = true
+      }
+      return hasDigits && isFinite(parseYamlInteger(data))
+    }
+  }
+
+  // base 10 (except 0)
+
+  for (; index < max; index++) {
+    if (!isDecCode(data.charCodeAt(index))) {
+      return false
+    }
+    hasDigits = true
+  }
+
+  if (!hasDigits) return false
+
+  return isFinite(parseYamlInteger(data))
+}
+
+function parseYamlInteger (data) {
+  let value = data
+  let sign = 1
+
+  let ch = value[0]
+
+  if (ch === '-' || ch === '+') {
+    if (ch === '-') sign = -1
+    value = value.slice(1)
+    ch = value[0]
+  }
+
+  if (value === '0') return 0
+
+  if (ch === '0') {
+    if (value[1] === 'b') return sign * parseInt(value.slice(2), 2)
+    if (value[1] === 'x') return sign * parseInt(value.slice(2), 16)
+    if (value[1] === 'o') return sign * parseInt(value.slice(2), 8)
+  }
+
+  return sign * parseInt(value, 10)
+}
+
+function constructYamlInteger (data) {
+  return parseYamlInteger(data)
+}
+
+function isInteger (object) {
+  return (Object.prototype.toString.call(object)) === '[object Number]' &&
+         (object % 1 === 0 && !common.isNegativeZero(object))
+}
+
+module.exports = new Type('tag:yaml.org,2002:int', {
+  kind: 'scalar',
+  resolve: resolveYamlInteger,
+  construct: constructYamlInteger,
+  predicate: isInteger,
+  represent: {
+    binary: function (obj) { return obj >= 0 ? '0b' + obj.toString(2) : '-0b' + obj.toString(2).slice(1) },
+    octal: function (obj) { return obj >= 0 ? '0o' + obj.toString(8) : '-0o' + obj.toString(8).slice(1) },
+    decimal: function (obj) { return obj.toString(10) },
+    hexadecimal: function (obj) { return obj >= 0 ? '0x' + obj.toString(16).toUpperCase() : '-0x' + obj.toString(16).toUpperCase().slice(1) }
+  },
+  defaultStyle: 'decimal',
+  styleAliases: {
+    binary: [2, 'bin'],
+    octal: [8, 'oct'],
+    decimal: [10, 'dec'],
+    hexadecimal: [16, 'hex']
+  }
+})
+
+
+/***/ }),
+
+/***/ 7435:
+/***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
+
+"use strict";
+
+
+const Type = __nccwpck_require__(7978)
+
+module.exports = new Type('tag:yaml.org,2002:map', {
+  kind: 'mapping',
+  construct: function (data) { return data !== null ? data : {} }
+})
+
+
+/***/ }),
+
+/***/ 1645:
+/***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
+
+"use strict";
+
+
+const Type = __nccwpck_require__(7978)
+
+function resolveYamlMerge (data) {
+  return data === '<<' || data === null
+}
+
+module.exports = new Type('tag:yaml.org,2002:merge', {
+  kind: 'scalar',
+  resolve: resolveYamlMerge
+})
+
+
+/***/ }),
+
+/***/ 5056:
+/***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
+
+"use strict";
+
+
+const Type = __nccwpck_require__(7978)
+
+function resolveYamlNull (data) {
+  if (data === null) return true
+
+  const max = data.length
+
+  return (max === 1 && data === '~') ||
+         (max === 4 && (data === 'null' || data === 'Null' || data === 'NULL'))
+}
+
+function constructYamlNull () {
+  return null
+}
+
+function isNull (object) {
+  return object === null
+}
+
+module.exports = new Type('tag:yaml.org,2002:null', {
+  kind: 'scalar',
+  resolve: resolveYamlNull,
+  construct: constructYamlNull,
+  predicate: isNull,
+  represent: {
+    canonical: function () { return '~' },
+    lowercase: function () { return 'null' },
+    uppercase: function () { return 'NULL' },
+    camelcase: function () { return 'Null' },
+    empty: function () { return '' }
+  },
+  defaultStyle: 'lowercase'
+})
+
+
+/***/ }),
+
+/***/ 4044:
+/***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
+
+"use strict";
+
+
+const Type = __nccwpck_require__(7978)
+
+const _hasOwnProperty = Object.prototype.hasOwnProperty
+const _toString = Object.prototype.toString
+
+function resolveYamlOmap (data) {
+  if (data === null) return true
+
+  const objectKeys = {}
+  const object = data
+
+  for (let index = 0, length = object.length; index < length; index += 1) {
+    const pair = object[index]
+    let pairHasKey = false
+
+    if (_toString.call(pair) !== '[object Object]') return false
+
+    let pairKey
+    for (pairKey in pair) {
+      if (_hasOwnProperty.call(pair, pairKey)) {
+        if (!pairHasKey) pairHasKey = true
+        else return false
+      }
+    }
+
+    if (!pairHasKey) return false
+
+    if (_hasOwnProperty.call(objectKeys, pairKey)) return false
+    Object.defineProperty(objectKeys, pairKey, { value: true })
+  }
+
+  return true
+}
+
+function constructYamlOmap (data) {
+  return data !== null ? data : []
+}
+
+module.exports = new Type('tag:yaml.org,2002:omap', {
+  kind: 'sequence',
+  resolve: resolveYamlOmap,
+  construct: constructYamlOmap
+})
+
+
+/***/ }),
+
+/***/ 7544:
+/***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
+
+"use strict";
+
+
+const Type = __nccwpck_require__(7978)
+
+const _toString = Object.prototype.toString
+
+function resolveYamlPairs (data) {
+  if (data === null) return true
+
+  const object = data
+
+  const result = new Array(object.length)
+
+  for (let index = 0, length = object.length; index < length; index += 1) {
+    const pair = object[index]
+
+    if (_toString.call(pair) !== '[object Object]') return false
+
+    const keys = Object.keys(pair)
+
+    if (keys.length !== 1) return false
+
+    result[index] = [keys[0], pair[keys[0]]]
+  }
+
+  return true
+}
+
+function constructYamlPairs (data) {
+  if (data === null) return []
+
+  const object = data
+  const result = new Array(object.length)
+
+  for (let index = 0, length = object.length; index < length; index += 1) {
+    const pair = object[index]
+
+    const keys = Object.keys(pair)
+
+    result[index] = [keys[0], pair[keys[0]]]
+  }
+
+  return result
+}
+
+module.exports = new Type('tag:yaml.org,2002:pairs', {
+  kind: 'sequence',
+  resolve: resolveYamlPairs,
+  construct: constructYamlPairs
+})
+
+
+/***/ }),
+
+/***/ 3674:
+/***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
+
+"use strict";
+
+
+const Type = __nccwpck_require__(7978)
+
+module.exports = new Type('tag:yaml.org,2002:seq', {
+  kind: 'sequence',
+  construct: function (data) { return data !== null ? data : [] }
+})
+
+
+/***/ }),
+
+/***/ 2165:
+/***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
+
+"use strict";
+
+
+const Type = __nccwpck_require__(7978)
+
+const _hasOwnProperty = Object.prototype.hasOwnProperty
+
+function resolveYamlSet (data) {
+  if (data === null) return true
+
+  const object = data
+
+  for (const key in object) {
+    if (_hasOwnProperty.call(object, key)) {
+      if (object[key] !== null) return false
+    }
+  }
+
+  return true
+}
+
+function constructYamlSet (data) {
+  return data !== null ? data : {}
+}
+
+module.exports = new Type('tag:yaml.org,2002:set', {
+  kind: 'mapping',
+  resolve: resolveYamlSet,
+  construct: constructYamlSet
+})
+
+
+/***/ }),
+
+/***/ 1438:
+/***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
+
+"use strict";
+
+
+const Type = __nccwpck_require__(7978)
+
+module.exports = new Type('tag:yaml.org,2002:str', {
+  kind: 'scalar',
+  construct: function (data) { return data !== null ? data : '' }
+})
+
+
+/***/ }),
+
+/***/ 7477:
+/***/ ((module, __unused_webpack_exports, __nccwpck_require__) => {
+
+"use strict";
+
+
+const Type = __nccwpck_require__(7978)
+
+const YAML_DATE_REGEXP = new RegExp(
+  '^([0-9][0-9][0-9][0-9])' + // [1] year
+  '-([0-9][0-9])' + // [2] month
+  '-([0-9][0-9])$')                   // [3] day
+
+const YAML_TIMESTAMP_REGEXP = new RegExp(
+  '^([0-9][0-9][0-9][0-9])' + // [1] year
+  '-([0-9][0-9]?)' + // [2] month
+  '-([0-9][0-9]?)' + // [3] day
+  '(?:[Tt]|[ \\t]+)' + // ...
+  '([0-9][0-9]?)' + // [4] hour
+  ':([0-9][0-9])' + // [5] minute
+  ':([0-9][0-9])' + // [6] second
+  '(?:\\.([0-9]*))?' + // [7] fraction
+  '(?:[ \\t]*(Z|([-+])([0-9][0-9]?)' + // [8] tz [9] tz_sign [10] tzHour
+  '(?::([0-9][0-9]))?))?$')           // [11] tzMinute
+
+function resolveYamlTimestamp (data) {
+  if (data === null) return false
+  if (YAML_DATE_REGEXP.exec(data) !== null) return true
+  if (YAML_TIMESTAMP_REGEXP.exec(data) !== null) return true
+  return false
+}
+
+function constructYamlTimestamp (data) {
+  let fraction = 0
+  let delta = null
+
+  let match = YAML_DATE_REGEXP.exec(data)
+  if (match === null) match = YAML_TIMESTAMP_REGEXP.exec(data)
+
+  if (match === null) throw new Error('Date resolve error')
+
+  // match: [1] year [2] month [3] day
+
+  const year = +(match[1])
+  const month = +(match[2]) - 1 // JS month starts with 0
+  const day = +(match[3])
+
+  if (!match[4]) { // no hour
+    return new Date(Date.UTC(year, month, day))
+  }
+
+  // match: [4] hour [5] minute [6] second [7] fraction
+
+  const hour = +(match[4])
+  const minute = +(match[5])
+  const second = +(match[6])
+
+  if (match[7]) {
+    fraction = match[7].slice(0, 3)
+    while (fraction.length < 3) { // milli-seconds
+      fraction += '0'
+    }
+    fraction = +fraction
+  }
+
+  // match: [8] tz [9] tz_sign [10] tzHour [11] tzMinute
+
+  if (match[9]) {
+    const tzHour = +(match[10])
+    const tzMinute = +(match[11] || 0)
+    delta = (tzHour * 60 + tzMinute) * 60000 // delta in mili-seconds
+    if (match[9] === '-') delta = -delta
+  }
+
+  const date = new Date(Date.UTC(year, month, day, hour, minute, second, fraction))
+
+  if (delta) date.setTime(date.getTime() - delta)
+
+  return date
+}
+
+function representYamlTimestamp (object /*, style */) {
+  return object.toISOString()
+}
+
+module.exports = new Type('tag:yaml.org,2002:timestamp', {
+  kind: 'scalar',
+  resolve: resolveYamlTimestamp,
+  construct: constructYamlTimestamp,
+  instanceOf: Date,
+  represent: representYamlTimestamp
+})
+
+
+/***/ }),
+
 /***/ 2463:
 /***/ ((module, exports, __nccwpck_require__) => {
 
@@ -11269,7 +15395,7 @@ const api_client_1 = __nccwpck_require__(7475);
 const login_1 = __nccwpck_require__(2430);
 const anchors_1 = __nccwpck_require__(722);
 const unknownFields_1 = __nccwpck_require__(8643);
-const normalize_1 = __nccwpck_require__(4240);
+const readDocument_1 = __nccwpck_require__(939);
 const program = new commander_1.Command();
 // Detect the GitHub ACTION invocation specifically: action.yml runs dist/index.js with no
 // argv and passes INPUT_FILE through the environment. The old check keyed on GITHUB_ACTIONS
@@ -11298,10 +15424,10 @@ const validateIntent = async (file) => {
     try {
         const content = fs_1.default.readFileSync(filePath, 'utf-8');
         // Validation applies to the normalized model, not the file, as in the GitHub Action.
-        const normalized = (0, normalize_1.normalizeIntentMd)(content);
+        const normalized = (0, readDocument_1.readDocument)(content);
         if (!normalized.ok) {
             console.error(chalk_1.default.red(`\u274C Invalid IntentSpec: ${file}`));
-            console.error(chalk_1.default.yellow(`- ${normalized.error}`));
+            console.error(chalk_1.default.yellow(`- ${normalized.error}${normalized.line ? ` (line ${normalized.line})` : ''}`));
             process.exit(1);
         }
         const data = normalized.doc;
@@ -11309,8 +15435,8 @@ const validateIntent = async (file) => {
         const ajv = new ajv_1.default({ allErrors: true });
         const validate = ajv.compile(schema);
         const valid = validate(data);
-        // Warnings only: an unknown field never changes the verdict or the exit code.
-        for (const warning of (0, unknownFields_1.unknownFieldWarnings)(data)) {
+        // Warnings only: they never change the verdict or the exit code.
+        for (const warning of [...(0, unknownFields_1.unknownFieldWarnings)(data), ...normalized.warnings]) {
             console.warn(chalk_1.default.yellow(`\u26A0 ${warning}`));
         }
         const anchorErrors = valid ? (0, anchors_1.resolveAnchorErrors)(data) : [];
@@ -11325,6 +15451,8 @@ const validateIntent = async (file) => {
                 console.error(chalk_1.default.yellow(`- ${errorPath} ${err.message}`));
             });
             anchorErrors.forEach(error => console.error(chalk_1.default.yellow(`- ${error}`)));
+            if (!valid && !(0, readDocument_1.hasFrontmatter)(content))
+                console.error(chalk_1.default.yellow(`- ${readDocument_1.NO_FRONTMATTER}`));
             process.exit(1);
         }
     }
@@ -11356,6 +15484,8 @@ const readiness_1 = __nccwpck_require__(2804);
 // commands run against repositories the user does not control. See local-reader.ts.
 const local_reader_1 = __nccwpck_require__(8963);
 const intent_file_location_1 = __nccwpck_require__(8848);
+const intent_file_1 = __nccwpck_require__(3464);
+const replace_with_backup_1 = __nccwpck_require__(5288);
 const pathmode_section_1 = __nccwpck_require__(3468);
 const openspec_reader_1 = __nccwpck_require__(7290);
 const openspec_product_reader_1 = __nccwpck_require__(1615);
@@ -11524,6 +15654,7 @@ program
     .command('init')
     .description('Initialize project with Pathmode intent files (CLAUDE.md section, .cursorrules, intent.md)')
     .option('--intent <id>', 'Specific intent ID to use')
+    .option('--discard-local', 'Replace intent.md with the workspace version even if text only it holds is lost')
     .option('--dry-run', 'Show what would be written without creating files')
     .action(async (options) => {
     console.log(chalk_1.default.cyan('\n\ud83d\ude80 Pathmode Init\n'));
@@ -11542,28 +15673,32 @@ program
             client.exportIntentMd(options.intent),
         ]);
         const cwd = process.cwd();
+        const intentPath = path_1.default.join(cwd, 'intent.md');
+        const plan = await (0, intent_file_1.planIntentFile)({
+            file: intentPath, exported: intentMd, discardLocal: options.discardLocal, exportIntent: id => client.exportIntentMd(id),
+        });
         if (options.dryRun) {
             console.log(chalk_1.default.yellow('\n--- DRY RUN ---\n'));
             console.log(chalk_1.default.white('Would write CLAUDE.md section:'));
             console.log(chalk_1.default.gray(claudeMd.substring(0, 200) + '...\n'));
             console.log(chalk_1.default.white('Would write .cursorrules:'));
             console.log(chalk_1.default.gray(cursorRules.substring(0, 200) + '...\n'));
-            console.log(chalk_1.default.white('Would write intent.md:'));
-            console.log(chalk_1.default.gray(intentMd.substring(0, 200) + '...\n'));
+            if (plan.kind === 'refused') {
+                console.log(chalk_1.default.yellow('Would stop without writing any file:'));
+                printPlan(plan);
+                process.exit(1);
+            }
+            console.log(chalk_1.default.white(plan.kind === 'unchanged' ? 'intent.md is already up to date.' : 'Would write intent.md:'));
+            if (plan.kind !== 'unchanged')
+                console.log(chalk_1.default.gray(plan.content.substring(0, 200) + '...\n'));
+            printPlan(plan);
             return;
         }
-        // Write intent.md
-        const intentPath = path_1.default.join(cwd, 'intent.md');
-        fs_1.default.writeFileSync(intentPath, intentMd);
-        console.log(chalk_1.default.green(`\u2705 Written: ${intentPath}`));
-        // Write .cursorrules
-        const cursorPath = path_1.default.join(cwd, '.cursorrules');
-        fs_1.default.writeFileSync(cursorPath, cursorRules);
-        console.log(chalk_1.default.green(`\u2705 Written: ${cursorPath}`));
-        // Write or update CLAUDE.md
-        const claudePath = path_1.default.join(cwd, 'CLAUDE.md');
-        writePathmodeSection(claudePath, claudeMd);
-        console.log(chalk_1.default.green(`\u2705 Written: ${claudePath}`));
+        applyIntentPlan(intentPath, plan, (0, replace_with_backup_1.writeRoot)(cwd));
+        const rest = eachFile();
+        await rest.write('.cursorrules', 'Written', () => writeCursorRules(path_1.default.join(cwd, '.cursorrules'), cursorRules));
+        await rest.write('CLAUDE.md', 'Written', () => writePathmodeSection(path_1.default.join(cwd, 'CLAUDE.md'), claudeMd));
+        rest.finish();
         console.log(chalk_1.default.cyan('\n\u2728 Project initialized with Pathmode intent context!'));
         console.log(chalk_1.default.gray('Run `pathmode pull` to update these files later.'));
     }
@@ -11580,6 +15715,7 @@ program
     .description('Pull latest intent data from Pathmode and update local files')
     .option('--intent <id>', 'Specific intent ID to pull')
     .option('--only <files>', 'Only update specific files (claude-md,agents-md,cursorrules,intent-md)', '')
+    .option('--discard-local', 'Replace intent.md with the workspace version even if text only it holds is lost')
     .action(async (options) => {
     console.log(chalk_1.default.cyan('\n\u2b07\ufe0f  Pathmode Pull\n'));
     const config = (0, api_client_1.loadConfig)();
@@ -11592,12 +15728,31 @@ program
     const onlyFiles = options.only ? options.only.split(',').map((f) => f.trim()) : [];
     try {
         const shouldUpdate = (file) => onlyFiles.length === 0 || onlyFiles.includes(file);
+        // First, so a pull that must not touch intent.md does not leave the other files describing
+        // a different intent. An export the workspace refuses is reported in its turn
+        // below, after the files that can still be updated, as before.
+        const intentPath = path_1.default.join(cwd, 'intent.md');
+        let plan;
+        let exportError;
+        if (shouldUpdate('intent-md')) {
+            console.log(chalk_1.default.gray('Pulling intent.md...'));
+            try {
+                const exported = await client.exportIntentMd(options.intent);
+                plan = await (0, intent_file_1.planIntentFile)({
+                    file: intentPath, exported, discardLocal: options.discardLocal, exportIntent: id => client.exportIntentMd(id),
+                });
+            }
+            catch (e) {
+                exportError = e;
+            }
+            // Written before the other files too: if it fails, none of them has changed.
+            if (plan)
+                applyIntentPlan(intentPath, plan, (0, replace_with_backup_1.writeRoot)(cwd));
+        }
+        const rest = eachFile();
         if (shouldUpdate('claude-md')) {
             console.log(chalk_1.default.gray('Pulling CLAUDE.md content...'));
-            const claudeMd = await client.exportClaudeMd();
-            const claudePath = path_1.default.join(cwd, 'CLAUDE.md');
-            const changed = writePathmodeSection(claudePath, claudeMd);
-            console.log(chalk_1.default.green(`\u2705 ${changed ? 'Updated' : 'Already up to date'}: CLAUDE.md`));
+            await rest.write('CLAUDE.md', 'Updated', async () => writePathmodeSection(path_1.default.join(cwd, 'CLAUDE.md'), await client.exportClaudeMd()));
         }
         // AGENTS.md is opt-in (Codex / Grok Build). It carries the same
         // agent-agnostic context as CLAUDE.md, so syncing it by default would
@@ -11605,23 +15760,15 @@ program
         // via --only agents-md.
         if (onlyFiles.includes('agents-md')) {
             console.log(chalk_1.default.gray('Pulling AGENTS.md content...'));
-            const agentsMd = await client.exportAgentsMd();
-            const agentsPath = path_1.default.join(cwd, 'AGENTS.md');
-            const changed = writePathmodeSection(agentsPath, agentsMd);
-            console.log(chalk_1.default.green(`\u2705 ${changed ? 'Updated' : 'Already up to date'}: AGENTS.md`));
+            await rest.write('AGENTS.md', 'Updated', async () => writePathmodeSection(path_1.default.join(cwd, 'AGENTS.md'), await client.exportAgentsMd()));
         }
         if (shouldUpdate('cursorrules')) {
             console.log(chalk_1.default.gray('Pulling .cursorrules...'));
-            const cursorRules = await client.exportCursorRules(options.intent);
-            fs_1.default.writeFileSync(path_1.default.join(cwd, '.cursorrules'), cursorRules);
-            console.log(chalk_1.default.green(`\u2705 Updated: .cursorrules`));
+            await rest.write('.cursorrules', 'Updated', async () => writeCursorRules(path_1.default.join(cwd, '.cursorrules'), await client.exportCursorRules(options.intent)));
         }
-        if (shouldUpdate('intent-md')) {
-            console.log(chalk_1.default.gray('Pulling intent.md...'));
-            const intentMd = await client.exportIntentMd(options.intent);
-            fs_1.default.writeFileSync(path_1.default.join(cwd, 'intent.md'), intentMd);
-            console.log(chalk_1.default.green(`\u2705 Updated: intent.md`));
-        }
+        if (exportError)
+            rest.failed('intent.md', exportError);
+        rest.finish();
         console.log(chalk_1.default.cyan('\n\u2728 Local files synced with Pathmode!'));
     }
     catch (e) {
@@ -11738,8 +15885,77 @@ function writePathmodeSection(filePath, pathmodeContent) {
     const merged = (0, pathmode_section_1.mergePathmodeSection)(existing, pathmodeContent);
     if (merged.action === 'unchanged')
         return false;
-    fs_1.default.writeFileSync(filePath, merged.content);
+    writeWithBackup(filePath, merged.content);
     return true;
+}
+/** One file that cannot be written must not leave the ones after it out without a word. */
+function eachFile() {
+    const problems = [];
+    const failed = (name, error) => {
+        problems.push(name);
+        const why = error instanceof Error ? error.message : String(error);
+        console.error(chalk_1.default.red(why.startsWith(name) ? why : `${name}: ${why}`));
+    };
+    return {
+        failed,
+        /** `update` returns whether it changed the file, or why it left it alone. */
+        async write(name, done, update) {
+            try {
+                const result = await update();
+                console.log(typeof result === 'string' ? chalk_1.default.yellow(`Skipped: ${name}. ${result}`) : chalk_1.default.green(`\u2705 ${result ? done : 'Already up to date'}: ${name}`));
+            }
+            catch (error) {
+                failed(name, error);
+            }
+        },
+        finish() {
+            if (problems.length)
+                throw new Error(`not updated: ${problems.join(', ')}.`);
+        },
+    };
+}
+/** .cursorrules is Pathmode's whole file. Returns false when only the generated time differs. */
+function writeCursorRules(filePath, rules) {
+    // A link to CLAUDE.md or AGENTS.md is a common setup, and that file has a Pathmode section of its own.
+    if (fs_1.default.lstatSync(filePath, { throwIfNoEntry: false })?.isSymbolicLink() && fs_1.default.existsSync(filePath)) {
+        const target = path_1.default.basename(fs_1.default.realpathSync(filePath));
+        if (/^(?:claude|agents|gemini)\.md$/i.test(target))
+            return `It is a link to ${target}, and replacing that file whole would remove your own text.`;
+    }
+    const withoutTime = (text) => text.replace(/^# Generated at .*$/m, '');
+    if (fs_1.default.existsSync(filePath) && withoutTime(fs_1.default.readFileSync(filePath, 'utf-8')) === withoutTime(rules))
+        return false;
+    writeWithBackup(filePath, rules);
+    return true;
+}
+function writeWithBackup(filePath, content) {
+    const result = (0, replace_with_backup_1.replaceWithBackup)(filePath, content, (0, replace_with_backup_1.writeRoot)(process.cwd()));
+    if (!result.ok)
+        throw new Error(result.reason);
+    if (result.backup)
+        console.log(chalk_1.default.yellow(`The previous ${path_1.default.basename(filePath)} is saved at ${result.backup}`));
+}
+function printPlan(plan) {
+    for (const line of (0, intent_file_1.describePlan)(plan))
+        console.log(chalk_1.default.yellow(line));
+}
+function stopForIntentFile(plan) {
+    console.error(chalk_1.default.red('\nNothing was changed.'));
+    for (const line of (0, intent_file_1.describePlan)(plan))
+        console.error(chalk_1.default.yellow(line));
+    process.exit(1);
+}
+/** Write intent.md as planned and say what was kept and removed (intent-file.ts). */
+function applyIntentPlan(file, plan, root) {
+    if (plan.kind === 'refused')
+        stopForIntentFile(plan);
+    const result = (0, intent_file_1.writeIntentFile)(file, plan, root);
+    if (!result.ok)
+        throw new Error(result.reason);
+    console.log(chalk_1.default.green(`\u2705 ${plan.kind === 'create' ? 'Written' : plan.kind === 'unchanged' ? 'Already up to date' : 'Updated'}: intent.md`));
+    printPlan(plan);
+    if (result.backup)
+        console.log(chalk_1.default.yellow(`The previous intent.md is saved at ${result.backup}`));
 }
 /**
  * Read the intent ID from a local intent.md file.
@@ -11770,6 +15986,154 @@ if (isGitHubAction) {
 }
 else {
     program.parse(process.argv);
+}
+
+
+/***/ }),
+
+/***/ 3464:
+/***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
+
+"use strict";
+
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.planIntentFile = planIntentFile;
+exports.writeIntentFile = writeIntentFile;
+exports.describePlan = describePlan;
+const fs_1 = __importDefault(__nccwpck_require__(9896));
+const normalize_1 = __nccwpck_require__(39);
+const author_content_1 = __nccwpck_require__(7753);
+const author_frontmatter_1 = __nccwpck_require__(4294);
+const intent_compiler_1 = __nccwpck_require__(6284);
+const intent_file_writer_1 = __nccwpck_require__(231);
+const local_reader_1 = __nccwpck_require__(8963);
+const removed_text_1 = __nccwpck_require__(6590);
+const replace_with_backup_1 = __nccwpck_require__(5288);
+const idOf = (content) => {
+    const { id } = (0, local_reader_1.parseFrontmatter)(content).data;
+    return id === undefined || id === null || id === '' ? null : String(id);
+};
+async function planIntentFile(options) {
+    const { file, exported } = options;
+    let before;
+    try {
+        before = fs_1.default.readFileSync(file, 'utf-8');
+    }
+    catch (error) {
+        if (error.code === 'ENOENT')
+            return { kind: 'create', content: exported };
+        return { kind: 'refused', reason: `intent.md could not be read (${error instanceof Error ? error.message : String(error)}).` };
+    }
+    if (!before.trim())
+        return { kind: 'create', content: exported };
+    if (before === exported)
+        return { kind: 'unchanged', content: exported };
+    let id;
+    try {
+        id = idOf(before);
+    }
+    catch (error) {
+        if (options.discardLocal) {
+            return { kind: 'update', content: exported, before, kept: [], unlinked: [], removed: [{ section: 'The whole previous file: its frontmatter could not be read', lines: [] }] };
+        }
+        return { kind: 'refused', reason: `The frontmatter of intent.md could not be read, so what a replacement would remove is unknown (${error instanceof Error ? error.message.split('\n')[0] : String(error)}). Fix it, or move the file away, then run this again.` };
+    }
+    if (options.discardLocal) {
+        return { kind: 'update', content: exported, before, kept: [], unlinked: [], removed: (0, removed_text_1.removedText)(before, exported) };
+    }
+    const newId = idOf(exported);
+    if (!id || id.toLowerCase() !== newId?.toLowerCase())
+        return planSwitch(before, id, options);
+    // The workspace holds an agent proposal's text for a person to authorize. Frontmatter and
+    // confirmations it does not hold are ones no reviewer saw, and they block the build
+    // (revision-sync.ts), so there they are removed and listed, as the MCP server's pull does.
+    const gated = (0, local_reader_1.parseFrontmatter)(exported).data.authorization !== undefined;
+    const previous = (0, normalize_1.plainText)(before);
+    let content = exported;
+    const kept = [];
+    const confirmations = (0, local_reader_1.parseIntentMarkdown)(previous).confirmations ?? [];
+    if (!gated && confirmations.length && !(0, local_reader_1.parseIntentMarkdown)(exported).confirmations?.length) {
+        content = (0, intent_compiler_1.spliceConfirmationsSection)(content, (0, intent_compiler_1.renderConfirmationsSection)(confirmations));
+        kept.push('Confirmations');
+    }
+    const header = (0, author_frontmatter_1.carryAuthorFrontmatter)(previous, content, !gated, { fromExport: true });
+    const body = (0, author_content_1.carryAuthorContent)(previous, header.content, { keepInFields: !gated });
+    content = body.content;
+    kept.push(...header.carried, ...body.carried);
+    if (content === previous)
+        return { kind: 'unchanged', content };
+    // Kept text must never change what the file says. No known case does.
+    if ((0, intent_file_writer_1.contentFingerprint)(content) !== (0, intent_file_writer_1.contentFingerprint)(exported)) {
+        return { kind: 'refused', reason: `intent.md was not changed: keeping your own text (${kept.join(', ')}) would change how the spec reads. Move that text to another file, or run this again with --discard-local.` };
+    }
+    return { kind: 'update', content, before, kept, unlinked: header.unlinked, removed: (0, removed_text_1.removedText)(previous, content), unreviewed: gated && body.carried.length > 0 };
+}
+/**
+ * The file holds another document. Replace it only when the workspace has all of it, which is judged
+ * against the workspace's own copy of that intent, section by section. Checking the spec fields
+ * alone let a note written by hand under `## Supporting Evidence` go (Codex review, 2026-12-24).
+ */
+async function planSwitch(before, id, options) {
+    const overwrite = 'To replace it anyway, run this again with --discard-local.';
+    if (!id) {
+        return { kind: 'refused', reason: `intent.md has no id, so it did not come from this workspace, and replacing it would delete it. Move it to another name first. ${overwrite}` };
+    }
+    const title = (0, local_reader_1.parseIntentMarkdown)(before).title || id;
+    const name = `intent.md holds a different intent, "${title}" (${id})`;
+    let workspace;
+    try {
+        workspace = await options.exportIntent(id);
+    }
+    catch (error) {
+        return { kind: 'refused', reason: `${name}, and the workspace copy of it could not be read to compare (${error instanceof Error ? error.message : String(error)}). ${overwrite}` };
+    }
+    const unticked = before.replace(/^(\s*[-*+]\s+)\[[xX]\]/gm, '$1[ ]');
+    const own = [...new Set((0, removed_text_1.removedText)(unticked, workspace).map(({ section }) => section))];
+    if (own.length) {
+        return { kind: 'refused', reason: `${name}, and it differs from the workspace in: ${own.join('; ')}. To update that intent instead, add --intent ${id}. ${overwrite}` };
+    }
+    return { kind: 'switch', content: options.exported, before, previousTitle: title, hadCheckedBoxes: unticked !== before };
+}
+/** Write what was planned, unless the file changed since. */
+function writeIntentFile(file, plan, root) {
+    if (plan.kind === 'unchanged')
+        return { ok: true };
+    const current = fs_1.default.existsSync(file) ? fs_1.default.readFileSync(file, 'utf-8') : '';
+    if ('before' in plan ? current !== plan.before : current.trim()) {
+        return { ok: false, reason: 'intent.md changed while it was being updated, so it was left as it is. Run this again.' };
+    }
+    return (0, replace_with_backup_1.replaceWithBackup)(file, plan.content, root);
+}
+/** Text from a file can carry terminal control codes. */
+const printable = (text) => text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '');
+/** What the plan does to the file, for the person running the command. */
+function describePlan(plan) {
+    if (plan.kind === 'refused')
+        return [printable(plan.reason)];
+    if (plan.kind === 'switch') {
+        return [printable(`It held "${plan.previousTitle}", which the workspace still holds.${plan.hadCheckedBoxes ? ' Its ticked checkboxes are not kept there.' : ''}`)];
+    }
+    if (plan.kind !== 'update')
+        return [];
+    const lines = [];
+    if (plan.kept.length)
+        lines.push(`Kept, because the workspace has no field for it: ${plan.kept.join(', ')}.`);
+    if (plan.unreviewed) {
+        lines.push('An agent proposed this spec, and that text is not in what a person reviewed. A connected agent will not build from the file while it is there. Move it to another file, or run this again with --discard-local.');
+    }
+    if (plan.unlinked.length) {
+        lines.push('Evidence that no longer points at an item, because no single item in the new version has the same text:', ...plan.unlinked.map(link => `  - ${link}`));
+    }
+    if (plan.removed.length) {
+        lines.push('No longer in intent.md:');
+        for (const { section, lines: gone } of plan.removed) {
+            lines.push(`  ${section}${gone.length ? '' : ' (heading)'}`, ...gone.map(line => `    - ${line.replace(/^[-*+]\s+/, '')}`));
+        }
+    }
+    return lines.map(printable);
 }
 
 
@@ -11834,132 +16198,6 @@ async function verifyAndSaveLogin({ apiKey, apiUrl, workspaceId: typedWorkspaceI
 
 /***/ }),
 
-/***/ 4240:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-"use strict";
-
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.normalizeIntentMd = normalizeIntentMd;
-const local_reader_1 = __nccwpck_require__(8963);
-/**
- * Markdown IntentSpec -> the model that `validate` checks, per SPEC.md section 2.
- *
- * A port of the reference implementation (packages/intentspec/conformance/normalize.mjs), which is
- * the source of truth: edit it there first. normalize.test.ts holds the two together.
- *
- * `validate` used to fill a field from its section only when the frontmatter had none, the reverse
- * of the spec for lists. So up to 2.9.0 it checked different outcomes from the GitHub Action, and
- * the two could disagree about the same file. The richer parser behind `preflight` is not used
- * here: it also reads prose, which the spec does not.
- */
-const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---\s*(?:\r?\n)?([\s\S]*)$/;
-/** Fences first, then comments: a `<!--` inside a fence must not open a comment that eats prose. */
-function stripNonContent(body) {
-    const out = [];
-    let fence = null;
-    for (const line of body.split('\n')) {
-        const marker = line.match(/^\s*(`{3,}|~{3,})/);
-        if (marker) {
-            const char = marker[1][0];
-            const len = marker[1].length;
-            if (!fence)
-                fence = { char, len };
-            else if (char === fence.char && len >= fence.len)
-                fence = null;
-            continue;
-        }
-        if (!fence)
-            out.push(line);
-    }
-    const withoutComments = out.join('\n').replace(/<!--[\s\S]*?-->/g, '');
-    const dangling = withoutComments.indexOf('<!--');
-    return dangling === -1 ? withoutComments : withoutComments.slice(0, dangling);
-}
-function splitSections(body) {
-    const sections = new Map();
-    let current = null;
-    for (const line of body.split('\n')) {
-        const heading = (0, local_reader_1.sectionHeading)(line);
-        if (heading !== null) {
-            current = [];
-            sections.set(heading, current);
-            continue;
-        }
-        if (/^#\s+/.test(line)) {
-            current = null;
-            continue;
-        }
-        if (current)
-            current.push(line);
-    }
-    return sections;
-}
-const HEADING_ALIASES = {
-    Objective: ['Problem', 'Why'],
-    Outcomes: ['Proposed outcome'],
-};
-function sectionOf(sections, heading) {
-    const from = [heading, ...(HEADING_ALIASES[heading] ?? [])].find(candidate => sections.has(candidate));
-    return from === undefined ? [] : sections.get(from);
-}
-function listOf(sections, heading) {
-    return sectionOf(sections, heading)
-        .filter(line => /^\s*[-*]\s/.test(line))
-        .map(line => line.replace(/^\s*[-*]\s+(\[.\]\s+)?/, '').trim())
-        .filter(Boolean);
-}
-function edgeCasesOf(sections) {
-    return listOf(sections, 'Edge Cases').flatMap(item => {
-        const pair = item.match(/^\*\*(.+?)\*\*:\s*(.+)$/) ?? item.match(/^(.+?)\s*(?:->|→|:)\s*(.+)$/);
-        return pair ? [{ scenario: pair[1].trim(), expectedBehavior: pair[2].trim() }] : [];
-    });
-}
-function normalizeIntentMd(content) {
-    const text = content.replace(/^\uFEFF/, '');
-    let frontmatter = {};
-    let body = text;
-    if (/^---\r?\n/.test(text)) {
-        const match = text.match(FRONTMATTER_RE);
-        if (!match)
-            return { ok: false, error: 'frontmatter is not closed by a --- delimiter' };
-        try {
-            // The guarded parser: it refuses executable front matter, huge files and alias bombs.
-            const { data } = (0, local_reader_1.parseFrontmatter)(`---\n${match[1]}\n---\n`);
-            if (data && typeof data === 'object' && !Array.isArray(data))
-                frontmatter = data;
-        }
-        catch (e) {
-            return { ok: false, error: `frontmatter is not valid YAML: ${e.message}` };
-        }
-        body = match[2] ?? '';
-    }
-    const clean = stripNonContent(body);
-    const sections = splitSections(clean);
-    const doc = { ...frontmatter };
-    const title = frontmatter.title ?? frontmatter.userGoal ?? clean.match(/^#\s+(.+)$/m)?.[1].trim();
-    if (title)
-        doc.title = title;
-    // Scalars: frontmatter wins. Lists: a section that yields items wins.
-    const objective = sectionOf(sections, 'Objective').join('\n').trim();
-    if (!doc.objective && objective)
-        doc.objective = objective;
-    for (const [field, items] of [
-        ['outcomes', listOf(sections, 'Outcomes')],
-        ['constraints', listOf(sections, 'Constraints')],
-        ['healthMetrics', listOf(sections, 'Health Metrics')],
-        ['edgeCases', edgeCasesOf(sections)],
-        ['verification', listOf(sections, 'Verification')],
-    ]) {
-        if (items.length)
-            doc[field] = items;
-    }
-    return { ok: true, doc };
-}
-
-
-/***/ }),
-
 /***/ 722:
 /***/ ((__unused_webpack_module, exports) => {
 
@@ -12015,6 +16253,58 @@ function resolveAnchorErrors(data) {
         });
     });
     return errors;
+}
+
+
+/***/ }),
+
+/***/ 2895:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+"use strict";
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.scanBody = scanBody;
+const normalize_1 = __nccwpck_require__(39);
+/**
+ * A body line by line, for a reader that must keep what normalize.ts throws away. Same rules, so both
+ * find the same headings: fences come before comments, so a fence opens inside a comment too.
+ *
+ * `closer` holds the lines that end a fence or comment the body leaves open. Whoever moves such text
+ * elsewhere in a file must add them, or everything that comes after the text disappears into it.
+ */
+function scanBody(body) {
+    const lines = [];
+    let fence = null;
+    let inComment = false;
+    // Whether text before a comment that spans lines makes what follows it the rest of that line.
+    let afterText = false;
+    for (const raw of body.split('\n')) {
+        const opens = fence ? null : (0, normalize_1.opensFence)(raw);
+        if (fence || opens) {
+            lines.push({ raw, text: '', heading: null, fenced: true });
+            fence = opens ?? ((0, normalize_1.closesFence)(raw, fence) ? null : fence);
+            continue;
+        }
+        const continues = inComment && afterText;
+        let text = '';
+        let from = 0;
+        for (;;) {
+            const at = raw.indexOf(inComment ? '-->' : '<!--', from);
+            if (!inComment)
+                text += raw.slice(from, at === -1 ? undefined : at);
+            if (at === -1)
+                break;
+            from = at + (inComment ? 3 : 4);
+            inComment = !inComment;
+        }
+        lines.push({ raw, text, heading: continues ? null : (0, normalize_1.headingOf)(text), fenced: false });
+        if (inComment)
+            afterText = continues || !!text.trim();
+    }
+    // Both can be open: a fence inside a comment, closed in that order.
+    const closer = [fence ? fence.char.repeat(fence.length) : '', inComment ? '-->' : ''].filter(Boolean);
+    return { lines, closer };
 }
 
 
@@ -12623,6 +16913,50 @@ exports.FI_GENERIC_TITLE_WORDS = new Set([
 
 /***/ }),
 
+/***/ 9080:
+/***/ ((__unused_webpack_module, exports) => {
+
+"use strict";
+
+// What keeps a crafted file from hanging whoever reads it. Shared by the MCP server and CLI
+// (local-reader.ts) and by `validate` and the checker on intentspec.org (readDocument.ts).
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.refuseOversizedFile = refuseOversizedFile;
+exports.refuseExpandingAliases = refuseExpandingAliases;
+/** Over ten times the largest intent.md seen. A crafted file must not hang the server (S1-18). */
+const MAX_FILE_CHARS = 512 * 1024;
+function refuseOversizedFile(content) {
+    if (content.length > MAX_FILE_CHARS) {
+        throw new Error(`Refusing to parse a file of ${content.length} characters: the limit is ${MAX_FILE_CHARS}.`);
+    }
+}
+/**
+ * YAML aliases share one value in memory, but everything that walks or prints the front matter
+ * visits it once per reference: 40 lines of `a2: [*a1, *a1]` are 2^40 visits and hung the server
+ * (security audit 2026-12-23, S1-18). So the written-out size is bounded, whatever it is made of.
+ */
+function refuseExpandingAliases(data) {
+    let budget = 4 * MAX_FILE_CHARS;
+    const pending = [data];
+    while (pending.length) {
+        const value = pending.pop();
+        budget -= typeof value === 'string' ? value.length + 1 : 1;
+        if (value && typeof value === 'object') {
+            for (const [key, child] of Object.entries(value)) {
+                budget -= key.length;
+                pending.push(child);
+                if (budget < 0)
+                    break;
+            }
+        }
+        if (budget < 0)
+            throw new Error('Refusing to parse front matter that expands far beyond its written size through YAML aliases.');
+    }
+}
+
+
+/***/ }),
+
 /***/ 7394:
 /***/ ((__unused_webpack_module, exports) => {
 
@@ -12676,13 +17010,912 @@ function intakeReviewForExport(spec) {
 
 /***/ }),
 
-/***/ 8720:
+/***/ 39:
 /***/ ((__unused_webpack_module, exports) => {
+
+"use strict";
+
+/**
+ * Markdown IntentSpec -> the model a validator checks, per SPEC.md section 5.
+ *
+ * Edit it here. The reference implementation (packages/intentspec/conformance/normalize.mjs) is this file
+ * without its types, and normalize.test.ts and the corpus hold the two together. The
+ * CLI, the checker on intentspec.org and the GitHub Action (which vendors this file) all use it, so
+ * they cannot disagree about whether a file is valid.
+ *
+ * The parsers behind `preflight` and the MCP server read more fields, and take every rule about lines,
+ * items and labels from here, so they cannot disagree with a validator about what a file says.
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.plainText = exports.quoted = exports.unreadSentence = exports.sectionOf = exports.headingReadFor = exports.SECTION_ALIASES = exports.contentOf = exports.isLabel = exports.itemText = exports.isListItem = exports.isThematicBreak = void 0;
+exports.headingOf = headingOf;
+exports.endsItem = endsItem;
+exports.opensFence = opensFence;
+exports.closesFence = closesFence;
+exports.stripFences = stripFences;
+exports.stripComments = stripComments;
+exports.splitSections = splitSections;
+exports.titleOf = titleOf;
+exports.itemsOf = itemsOf;
+exports.textOutsideItems = textOutsideItems;
+exports.unreadTextIn = unreadTextIn;
+exports.notInEffect = notInEffect;
+exports.splitEdgeCase = splitEdgeCase;
+exports.scopeOf = scopeOf;
+exports.splitFrontmatter = splitFrontmatter;
+exports.normalizeIntentMd = normalizeIntentMd;
+// ── What a line is ──────────────────────────────────────────────────────────
+// String operations where a regex would backtrack: these run on files nobody has checked.
+/** A heading of any level, with or without text. */
+function headingOf(line) {
+    const marks = line.match(/^#{1,6}(?=\s|$)/);
+    return marks ? { level: marks[0].length, text: line.slice(marks[0].length).trim() } : null;
+}
+/** `---`, `***` or `___`, three or more, with or without spaces between them. */
+const isThematicBreak = (line) => /^(?:-{3,}|\*{3,}|_{3,})$/.test(line.replace(/\s+/g, ''));
+exports.isThematicBreak = isThematicBreak;
+/** `-` or `*`, followed by whitespace or nothing. */
+const isListItem = (line) => /^\s*[-*](?:\s|$)/.test(line) && !(0, exports.isThematicBreak)(line);
+exports.isListItem = isListItem;
+/** The text of an item's first line, without its marker and checkbox. */
+const itemText = (line) => line.trim().slice(1).trim().replace(/^\[.\](?:\s+|$)/, '');
+exports.itemText = itemText;
+/** A line that is only bold text, with an optional colon: `**Fastest check**:`. */
+const isLabel = (line) => /^\*\*[^*]+\*\*\s*:?$/.test(line.trim());
+exports.isLabel = isLabel;
+/**
+ * Whether a line cannot belong to the item above it. Besides blank lines, items and headings, these
+ * are what interrupts a paragraph in CommonMark (a thematic break, a quote, another kind of list),
+ * and labels. Outside Scope and Verification an indented label is still the item's own text.
+ */
+function endsItem(line, labelled = false) {
+    const text = line.trim();
+    return !text || (0, exports.isListItem)(line) || (0, exports.isThematicBreak)(line) || headingOf(text) !== null
+        || /^(?:>|\+\s|1[.)]\s)/.test(text)
+        || ((0, exports.isLabel)(line) && (labelled || !/^\s/.test(line)));
+}
+/** A line that opens a fenced block. Inline code such as ```` ```npm test``` ```` does not. */
+function opensFence(line) {
+    const marks = line.match(/^\s*(`{3,}|~{3,})/);
+    if (!marks || (marks[1][0] === '`' && line.slice(marks[0].length).includes('`')))
+        return null;
+    return { char: marks[1][0], length: marks[1].length };
+}
+/** Only the fence itself closes a block: text after the marker opens one. */
+function closesFence(line, fence) {
+    const text = line.trim();
+    return text.length >= fence.length && [...text].every(char => char === fence.char);
+}
+// ── What a body says ────────────────────────────────────────────────────────
+function stripFences(body) {
+    const out = [];
+    let fence = null;
+    for (const line of body.split('\n')) {
+        if (fence) {
+            if (closesFence(line, fence))
+                fence = null;
+            continue;
+        }
+        fence = opensFence(line);
+        if (!fence)
+            out.push(line);
+    }
+    return out.join('\n');
+}
+/** A comment that is never closed runs to the end of the document. */
+function stripComments(body) {
+    let out = '';
+    let from = 0;
+    for (;;) {
+        const open = body.indexOf('<!--', from);
+        if (open === -1)
+            return out + body.slice(from);
+        out += body.slice(from, open);
+        const close = body.indexOf('-->', open + 4);
+        if (close === -1)
+            return out;
+        from = close + 3;
+    }
+}
+/**
+ * A body without its fenced blocks and comments, which are examples and instructions rather than the
+ * author's spec. A YAML list or a ` * @brief` line in a fence once became an outcome, and an untouched
+ * template passed on the strength of a comment explaining what an objective is.
+ *
+ * Fences go first: a `<!--` inside one must not open a comment that eats prose.
+ */
+const contentOf = (body) => stripComments(stripFences(body));
+exports.contentOf = contentOf;
+/** `##` opens a section, and `#` or a `##` without text ends one. The last of two equal headings counts. */
+function splitSections(body) {
+    const sections = new Map();
+    let current = null;
+    for (const line of body.split('\n')) {
+        const heading = headingOf(line);
+        if (!heading || heading.level > 2) {
+            current?.push(line);
+            continue;
+        }
+        current = heading.level === 2 && heading.text ? [] : null;
+        if (current)
+            sections.set(heading.text, current);
+    }
+    return sections;
+}
+function titleOf(body) {
+    for (const line of body.split('\n')) {
+        const heading = headingOf(line);
+        if (heading?.level === 1 && heading.text)
+            return heading.text;
+    }
+    return undefined;
+}
+/**
+ * Headings that stand in for a canonical one when it is absent, in precedence order (SPEC.md 5).
+ * The first heading present is the section, even when it is empty, so a canonical heading always
+ * beats its aliases and an alias never merges with it. `Problem` and `Proposed outcome` are Claude
+ * Academy's proto-spec vocabulary, and `Why` is the What/Why shape built on it. `What` usually states
+ * the solution, so it is no alias for outcomes (standInHeadings.ts).
+ */
+exports.SECTION_ALIASES = {
+    Objective: ['Problem', 'Why'],
+    Outcomes: ['Proposed outcome'],
+};
+/** The heading a field is read from: its own when present, else its first alias present. */
+const headingReadFor = (sections, heading) => [heading, ...(exports.SECTION_ALIASES[heading] ?? [])].find(candidate => sections.has(candidate));
+exports.headingReadFor = headingReadFor;
+const sectionOf = (sections, heading) => sections.get((0, exports.headingReadFor)(sections, heading) ?? '') ?? [];
+exports.sectionOf = sectionOf;
+/**
+ * The list items in some lines, each read over all the lines it wraps to. Reading only the first
+ * line turned "Never charge a card / unless the customer confirms" into its opposite. A marker with
+ * no text beside it is not an item, and ends the one above.
+ */
+function itemsOf(lines, labelled = false) {
+    const items = [];
+    let open = null;
+    for (const line of lines) {
+        if ((0, exports.isListItem)(line)) {
+            const text = (0, exports.itemText)(line);
+            open = text ? [text] : null;
+            if (open)
+                items.push(open);
+        }
+        else if (endsItem(line, labelled))
+            open = null;
+        else
+            open?.push(line.trim());
+    }
+    return items.map(parts => parts.join(' '));
+}
+/** The sections read as list items (SPEC.md 5). In a labelled one, a bold line groups the items below it. */
+const LIST_SECTIONS = [
+    { field: 'outcomes', heading: 'Outcomes', labelled: false },
+    { field: 'constraints', heading: 'Constraints', labelled: false },
+    { field: 'edgeCases', heading: 'Edge Cases', labelled: false },
+    { field: 'healthMetrics', heading: 'Health Metrics', labelled: false },
+    { field: 'scope', heading: 'Scope', labelled: true },
+    { field: 'verification', heading: 'Verification', labelled: true },
+];
+const isOtherListItem = (line) => /^\s*(?:\+|•|\d{1,9}[.)])\s+\S/.test(line);
+/** Labels a tool or a template writes. One with nothing under it is only empty. */
+const isKnownLabel = (line) => !!scopeField(line)
+    || /^\*\*(?:fastest check|manual checks?|shipped signal|regression guard|automated tests?|(?:e2e|unit) tests?):?\*\*\s*:?$/i.test(line.trim());
+/**
+ * The text in a list section that is not part of an item: a paragraph, or one line of another kind of
+ * list. It counts for nothing, so a reader has to be able to name it. Headings are structure, and in a
+ * labelled section so is a label. One with nothing under it, such as `**Run npm test**`, is what the
+ * author wanted to say. In the other sections a bold line groups nothing, so it is text.
+ */
+function textOutsideItems(lines, labelled = false) {
+    const found = [];
+    let open = null;
+    let bareLabel = '';
+    const endGroup = () => { if (bareLabel)
+        found.push([bareLabel]); };
+    for (const line of lines) {
+        const text = line.trim();
+        if (labelled && (0, exports.isLabel)(line)) {
+            endGroup();
+            bareLabel = isKnownLabel(line) ? '' : text;
+            open = null;
+            continue;
+        }
+        if ((0, exports.isListItem)(line)) {
+            open = (0, exports.itemText)(line) ? 'item' : null;
+            if (open)
+                bareLabel = '';
+            continue;
+        }
+        if (open === 'item' && !endsItem(line, labelled))
+            continue;
+        if (!text || headingOf(text) || (0, exports.isThematicBreak)(line)) {
+            open = null;
+            continue;
+        }
+        bareLabel = '';
+        if (open === null || open === 'item' || isOtherListItem(line))
+            found.push(open = [text]);
+        else
+            open.push(text);
+    }
+    endGroup();
+    return found.map(parts => parts.join(' '));
+}
+/** Everything in the list sections that is not an item, in section order. `ignored`: lines a writer adds. */
+function unreadTextIn(sections, ignored = () => false) {
+    return LIST_SECTIONS.flatMap(({ field, heading: canonical, labelled }) => {
+        const heading = (0, exports.headingReadFor)(sections, canonical);
+        if (heading === undefined)
+            return [];
+        // `**In scope:** Checkout` opens a group too, and the text on that line is not an item.
+        const lines = (0, exports.sectionOf)(sections, canonical).map(line => (ignored(line) ? '' : line))
+            .flatMap(line => (field === 'scope' && scopeField(line) ? ['', line] : [line]));
+        const text = textOutsideItems(lines, labelled);
+        return text.length ? [{ field, heading, text, besideItems: itemsOf(lines, labelled).length > 0 }] : [];
+    });
+}
+/** One sentence naming text that was not read. */
+const unreadSentence = ({ heading, text }) => `Not read in "## ${heading}", where a list item starts with "-" or "*": ${(0, exports.quoted)(text)}`;
+exports.unreadSentence = unreadSentence;
+/**
+ * For a validator: another kind of list, text on the line of a scope label, and the text of a section
+ * that has no item at all. A paragraph beside items is context, as SPEC.md section 5 says, and so is a
+ * line in italics.
+ */
+function unreadWarnings(sections) {
+    return unreadTextIn(sections).flatMap(({ field, heading, text, besideItems }) => {
+        const meant = text.filter(said => (besideItems ? isOtherListItem(said) || (field === 'scope' && !!scopeField(said)) : !/^([*_])(?!\1).*\1$/.test(said)));
+        return meant.length ? [(0, exports.unreadSentence)({ heading, text: meant })] : [];
+    });
+}
+/** Edge cases that say only half. */
+function incompleteEdgeCaseWarnings(sections) {
+    const incomplete = itemsOf((0, exports.sectionOf)(sections, 'Edge Cases')).filter(item => !splitEdgeCase(item));
+    return incomplete.length ? [`Not read in "## Edge Cases", where an item is a scenario and its expected behavior, with ":" or "->" between them: ${(0, exports.quoted)(incomplete)}`] : [];
+}
+const FIELD_HEADINGS = ['Objective', ...LIST_SECTIONS.map(({ heading }) => heading)];
+/** `## Edge cases` and `## Constraints:` as the heading they were probably meant to be. */
+function meantHeading(heading) {
+    if (heading.length > 40)
+        return undefined;
+    const said = heading.toLowerCase().split(/[\s:]+/).filter(Boolean).join(' ');
+    return FIELD_HEADINGS.find(known => known !== heading && known.toLowerCase() === said);
+}
+/** Sections with text that is not read, because the heading is spelled otherwise or stands twice. */
+function headingWarnings(body, sections) {
+    const withText = [];
+    const lastAt = new Map();
+    let open = '';
+    body.split('\n').forEach((line, at) => {
+        const heading = headingOf(line);
+        if (heading && heading.level <= 2) {
+            open = heading.level === 2 ? heading.text : '';
+            if (open)
+                lastAt.set(open, at);
+        }
+        else if (open && line.trim()) {
+            withText.push({ heading: open, at: lastAt.get(open) });
+            open = '';
+        }
+    });
+    const read = new Set(FIELD_HEADINGS.map(heading => (0, exports.headingReadFor)(sections, heading)));
+    return [...new Set(withText.flatMap(({ heading, at }) => {
+            const meant = meantHeading(heading);
+            if (meant)
+                return [`Not read: "## ${heading}". The heading is "## ${meant}", spelled exactly like that.`];
+            return read.has(heading) && lastAt.get(heading) !== at ? [`"## ${heading}" stands more than once. Only the last one is read.`] : [];
+        }))];
+}
+/**
+ * What the text says that the model leaves out, besides UnreadText, one sentence each. The readiness
+ * check quotes a lone half edge case itself, so `edgeCasesElsewhere` is whether there are whole ones.
+ */
+function notInEffect(body, sections, declaredScope, edgeCasesElsewhere) {
+    return [
+        ...headingWarnings(body, sections),
+        ...scopeWarnings(declaredScope, scopeOf((0, exports.sectionOf)(sections, 'Scope'))),
+        ...(edgeCasesElsewhere || itemsOf((0, exports.sectionOf)(sections, 'Edge Cases')).some(splitEdgeCase) ? incompleteEdgeCaseWarnings(sections) : []),
+    ];
+}
+/** Characters that change how a line is shown. JSON.stringify escapes only the first 32. */
+const UNSEEN = /[\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g;
+/** The first few of some items, short enough for a message. */
+const quoted = (items) => items.slice(0, 3)
+    .map(item => JSON.stringify(item.length > 80 ? `${item.slice(0, 80)}…` : item)
+    .replace(UNSEEN, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`)).join(', ')
+    + (items.length > 3 ? ` and ${items.length - 3} more` : '');
+exports.quoted = quoted;
+const SEPARATOR = /->|→|:/;
+/**
+ * An edge case as its two halves, or null when it states no expected behavior. Bold text at the start
+ * is the scenario, with the colon inside or outside it. Otherwise the first separator splits the item.
+ */
+function splitEdgeCase(item) {
+    const close = item.startsWith('**') ? item.indexOf('**', 3) : -1;
+    if (close !== -1) {
+        const bold = item.slice(2, close).trim();
+        const rest = item.slice(close + 2).trim();
+        const separator = bold.endsWith(':') ? '' : rest.match(/^(?:->|→|:)/)?.[0];
+        if (separator !== undefined) {
+            const scenario = bold.replace(/:$/, '').trim();
+            const expectedBehavior = rest.slice(separator.length).trim();
+            return scenario && expectedBehavior ? { scenario, expectedBehavior } : null;
+        }
+    }
+    const separator = item.slice(1).match(SEPARATOR);
+    if (!separator)
+        return null;
+    const at = separator.index + 1;
+    const expectedBehavior = item.slice(at + separator[0].length).trim();
+    return expectedBehavior ? { scenario: item.slice(0, at).trim(), expectedBehavior } : null;
+}
+const scopeField = (line) => /^\s*\*\*in scope\b/i.test(line) ? 'inScope'
+    : /^\s*\*\*out of scope\b/i.test(line) ? 'outOfScope' : undefined;
+/**
+ * Scope items belong to the label above them. Under any other label, or none, they are ignored: a
+ * note must not become a limit, or a permission. They are returned, so a reader can say so.
+ */
+function scopeOf(lines) {
+    const groups = [{ label: '', lines: [] }];
+    for (const line of lines) {
+        const text = line.trim();
+        const field = scopeField(line);
+        if (field || (0, exports.isLabel)(line))
+            groups.push({ label: text.replace(/[*:]/g, '').trim(), field, lines: [] });
+        else
+            groups[groups.length - 1].lines.push(line);
+    }
+    const reading = { scope: {}, ignored: [] };
+    for (const { label, field, lines: grouped } of groups) {
+        const items = itemsOf(grouped, true);
+        if (!items.length)
+            continue;
+        if (field)
+            reading.scope[field] = [...(reading.scope[field] ?? []), ...items];
+        else
+            reading.ignored.push({ label, items });
+    }
+    return reading;
+}
+function ignoredScopeWarnings(ignored) {
+    return ignored.map(({ label, items }) => `Not in effect in "## Scope": ${(0, exports.quoted)(items)}. `
+        + `${items.length === 1 ? 'It stands' : 'They stand'} under ${label ? `the label ${JSON.stringify(label.slice(0, 80))}` : 'no label'}, `
+        + 'and only items directly under "In scope" or "Out of scope" count.');
+}
+/** True when a frontmatter scope is missing or lists nothing. A malformed one is left for the schema. */
+function listsNothing(scope) {
+    if (scope == null)
+        return true;
+    if (typeof scope !== 'object' || Array.isArray(scope))
+        return false;
+    const { inScope, outOfScope } = scope;
+    return [inScope, outOfScope].every(list => list == null || (Array.isArray(list) && list.length === 0));
+}
+/** Shallow on purpose: YAML aliases can make a few lines expand to millions of values, or to a circle. */
+const scopeKey = (scope) => {
+    const { inScope, outOfScope } = scope;
+    return JSON.stringify([inScope, outOfScope].map(list => (Array.isArray(list) ? list : list == null ? [] : [list])
+        .map(item => (typeof item === 'string' ? item.trim() : null))));
+};
+/** What a Scope section says that is not in effect, one sentence each, so no limit vanishes without a word. */
+function scopeWarnings(declared, { scope, ignored }) {
+    const differ = Object.keys(scope).length > 0 && !listsNothing(declared) && scopeKey(declared) !== scopeKey(scope);
+    return [
+        ...(differ ? ['The frontmatter scope and the "## Scope" section differ. The frontmatter is the one in effect.'] : []),
+        ...ignoredScopeWarnings(ignored),
+    ];
+}
+/** The same file must read the same on Windows, so a byte order mark and line endings go first. */
+const plainText = (content) => content.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+exports.plainText = plainText;
+const isDelimiter = (line) => line.trimEnd() === '---';
+/** The YAML text, or null when the document has no frontmatter, and the body. `closed` is false when a block never ends. */
+function splitFrontmatter(content) {
+    const lines = (0, exports.plainText)(content).split('\n');
+    if (!isDelimiter(lines[0]))
+        return { yaml: null, body: lines.join('\n'), closed: true };
+    const end = lines.findIndex((line, i) => i > 0 && isDelimiter(line));
+    return end === -1
+        ? { yaml: lines.slice(1).join('\n'), body: '', closed: false }
+        : { yaml: lines.slice(1, end).join('\n'), body: lines.slice(end + 1).join('\n'), closed: true };
+}
+/** Parse a markdown IntentSpec into the model. `parseYaml` turns the frontmatter text into a value. */
+function normalizeIntentMd(content, parseYaml) {
+    const { yaml, body, closed } = splitFrontmatter(content);
+    // Malformed frontmatter fails the whole document; never fall back to the body (SPEC.md 5).
+    if (!closed)
+        return { ok: false, error: 'frontmatter is not closed by a --- delimiter' };
+    let frontmatter = {};
+    if (yaml !== null) {
+        let parsed;
+        try {
+            parsed = parseYaml(yaml);
+        }
+        catch (e) {
+            return { ok: false, error: `frontmatter is not valid YAML: ${e.message}` };
+        }
+        if (parsed != null && (typeof parsed !== 'object' || Array.isArray(parsed))) {
+            return { ok: false, error: 'frontmatter is not a set of fields such as "id: my-intent"' };
+        }
+        frontmatter = (parsed ?? {});
+    }
+    const clean = (0, exports.contentOf)(body);
+    const sections = splitSections(clean);
+    const doc = { ...frontmatter };
+    const title = frontmatter.title ?? frontmatter.userGoal ?? titleOf(clean);
+    if (title)
+        doc.title = title;
+    // Scalars: frontmatter wins. Lists: a non-empty section wins.
+    const sectionObjective = (0, exports.sectionOf)(sections, 'Objective').join('\n').trim();
+    if (!doc.objective && sectionObjective)
+        doc.objective = sectionObjective;
+    for (const [field, heading] of [
+        ['outcomes', 'Outcomes'],
+        ['constraints', 'Constraints'],
+        ['healthMetrics', 'Health Metrics'],
+    ]) {
+        const fromSection = itemsOf((0, exports.sectionOf)(sections, heading));
+        if (fromSection.length)
+            doc[field] = fromSection;
+    }
+    // An item with no expected behavior is not an edge case; it is dropped (SPEC.md 5).
+    const edgeCases = itemsOf((0, exports.sectionOf)(sections, 'Edge Cases')).map(splitEdgeCase).filter(Boolean);
+    if (edgeCases.length)
+        doc.edgeCases = edgeCases;
+    // Verification flattens to an array of strings: labels are readability, not model (SPEC.md 5).
+    const verification = itemsOf((0, exports.sectionOf)(sections, 'Verification'), true);
+    if (verification.length)
+        doc.verification = verification;
+    // Scope follows the scalar rule: v1.2 defined it only in the frontmatter.
+    const scope = scopeOf((0, exports.sectionOf)(sections, 'Scope'));
+    const warnings = [...headingWarnings(clean, sections), ...scopeWarnings(doc.scope, scope), ...unreadWarnings(sections), ...incompleteEdgeCaseWarnings(sections)];
+    if (Object.keys(scope.scope).length && listsNothing(doc.scope))
+        doc.scope = scope.scope;
+    return { ok: true, doc, warnings };
+}
+
+
+/***/ }),
+
+/***/ 1231:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+"use strict";
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.edgeCaseOf = edgeCaseOf;
+exports.measuredOutcomes = measuredOutcomes;
+const normalize_1 = __nccwpck_require__(39);
+/** What the product parsers read from list items beyond the format's own model (SPEC.md section 5). */
+/**
+ * An edge case, or an item that states only a scenario with an empty behavior. The second is not an
+ * edge case, but readiness quotes it back and asks for the rest.
+ */
+function edgeCaseOf(item) {
+    const scenarioOnly = item.match(/^\*\*(.+?)\*\*\s*:?$/)?.[1].replace(/:$/, '').trim();
+    return (0, normalize_1.splitEdgeCase)(item) ?? { scenario: scenarioOnly || item, expectedBehavior: '' };
+}
+/**
+ * Where each outcome that `outcomeMeasurements` counts stands among the items of its section.
+ *
+ * Exports before v1.3 wrote reviewed evidence as `  - backed by: …` under its outcome. That is an item
+ * like any other, but the positions were counted without it, so every measurement after one was read
+ * onto the wrong outcome (Codex review, 2026-12-24). Those files are in repositories.
+ */
+function measuredOutcomes(lines) {
+    return lines.filter(line => (0, normalize_1.isListItem)(line) && (0, normalize_1.itemText)(line))
+        .flatMap((line, i) => (/^\s+- backed by: /.test(line) ? [] : [i]));
+}
+
+
+/***/ }),
+
+/***/ 939:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+"use strict";
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.hasFrontmatter = exports.NO_FRONTMATTER = void 0;
+exports.readDocument = readDocument;
+const js_yaml_1 = __nccwpck_require__(9664);
+const frontmatterGuards_1 = __nccwpck_require__(9080);
+const normalize_1 = __nccwpck_require__(39);
+/** Said when required fields are missing, because the file may hold them where nothing reads them. */
+exports.NO_FRONTMATTER = 'The file has no frontmatter. Line 1 must be exactly ---, with no blank line before it.';
+const hasFrontmatter = (content) => (0, normalize_1.splitFrontmatter)(content).yaml !== null;
+exports.hasFrontmatter = hasFrontmatter;
+/**
+ * A whole file read for validation, by `pathmode validate` and the checker on intentspec.org.
+ *
+ * js-yaml 4 reads YAML 1.2, which is what the format names (SPEC.md section 3) and what the GitHub
+ * Action reads. gray-matter, which the product parsers use, brings js-yaml 3 and YAML 1.1: there
+ * `id: 08` is text and here it is a number, so the same file passed one validator and failed another.
+ *
+ * `line` is the line in the file a YAML error points at, counted from 1.
+ */
+function readDocument(content) {
+    try {
+        (0, frontmatterGuards_1.refuseOversizedFile)(content);
+    }
+    catch (e) {
+        return { ok: false, error: e.message };
+    }
+    let line;
+    const result = (0, normalize_1.normalizeIntentMd)(content, yaml => {
+        try {
+            const data = (0, js_yaml_1.load)(yaml);
+            (0, frontmatterGuards_1.refuseExpandingAliases)(data);
+            return data;
+        }
+        catch (e) {
+            // The mark counts from 0 and leaves out the opening delimiter.
+            if (e instanceof js_yaml_1.YAMLException && e.mark)
+                line = e.mark.line + 2;
+            throw e instanceof js_yaml_1.YAMLException ? new Error(e.reason) : e;
+        }
+    });
+    return line === undefined ? result : { ...result, line };
+}
+
+
+/***/ }),
+
+/***/ 4202:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+"use strict";
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.canonicalRepoBodySnapshot = canonicalRepoBodySnapshot;
+const repoChoices_1 = __nccwpck_require__(2952);
+function text(value) {
+    return typeof value === 'string' ? value.trim() : '';
+}
+function strings(value) {
+    if (!Array.isArray(value))
+        return [];
+    return value.map(text).filter(Boolean);
+}
+function jsonValue(value) {
+    if (value === undefined)
+        return null;
+    return JSON.parse(JSON.stringify(value));
+}
+function outcomesOf(input) {
+    const raw = input.outcomes_v2 ?? input.outcomes;
+    if (!Array.isArray(raw))
+        return [];
+    return raw.map((outcome) => jsonValue(outcome));
+}
+function scopeOf(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value))
+        return null;
+    const scope = value;
+    return {
+        inScope: strings(scope.inScope),
+        outOfScope: strings(scope.outOfScope),
+    };
+}
+function edgeCasesOf(input) {
+    const raw = input.intent_spec_edge_cases ?? input.edgeCases;
+    if (!Array.isArray(raw))
+        return [];
+    // The database relation carries `position`; domain-shaped callers are already ordered.
+    const ordered = raw.every((item) => item && typeof item === 'object' && typeof item.position === 'number')
+        ? [...raw].sort((a, b) => a.position - b.position)
+        : raw;
+    return ordered.flatMap((item) => {
+        if (!item || typeof item !== 'object')
+            return [];
+        const edgeCase = item;
+        const scenario = text(edgeCase.scenario);
+        const expectedBehavior = text(edgeCase.expected_behavior ?? edgeCase.expectedBehavior);
+        return scenario && expectedBehavior ? [{ scenario, expectedBehavior }] : [];
+    });
+}
+function decisionsOf(value) {
+    if (!Array.isArray(value))
+        return [];
+    return value.flatMap((item) => {
+        if (!item || typeof item !== 'object')
+            return [];
+        const decision = item;
+        const choice = text(decision.choice);
+        const reason = text(decision.reason);
+        if (!choice || !reason)
+            return [];
+        const ruledOut = text(decision.ruledOut);
+        const reopenTrigger = text(decision.reopenTrigger);
+        return [{
+                choice,
+                ...(ruledOut ? { ruledOut } : {}),
+                reason,
+                ...(reopenTrigger ? { reopenTrigger } : {}),
+            }];
+    });
+}
+function verificationOf(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value))
+        return [];
+    const verification = value;
+    const definitions = [];
+    if (Array.isArray(verification.checks)) {
+        for (const item of verification.checks) {
+            if (!item || typeof item !== 'object')
+                continue;
+            const check = item;
+            const description = text(check.description);
+            if (!description)
+                continue;
+            const id = text(check.id);
+            const verifies = text(check.verifies);
+            definitions.push({
+                ...(id ? { id } : {}),
+                kind: text(check.kind) || 'test',
+                description,
+                ...(verifies ? { verifies } : {}),
+            });
+        }
+    }
+    for (const [field, kind] of [
+        ['e2eTests', 'test'],
+        ['unitTests', 'test'],
+        ['manualChecks', 'manual'],
+    ]) {
+        for (const description of strings(verification[field])) {
+            definitions.push({ kind, description });
+        }
+    }
+    return definitions;
+}
+function implementationContextOf(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value))
+        return null;
+    const context = value;
+    const relevantAreas = Array.isArray(context.relevantAreas)
+        ? context.relevantAreas.flatMap((item) => {
+            if (!item || typeof item !== 'object')
+                return [];
+            const area = item;
+            const path = text(area.path);
+            if (!path)
+                return [];
+            return [{ path, reason: text(area.reason) }];
+        })
+        : [];
+    return {
+        relevantAreas,
+        currentBehavior: text(context.currentBehavior),
+        risks: strings(context.risks),
+        verificationSuggestions: strings(context.verificationSuggestions),
+    };
+}
+function canonicalRepoBodySnapshot(input) {
+    return {
+        ...(0, repoChoices_1.repoChoiceSnapshotFields)(input.context),
+        title: text(input.user_goal ?? input.title),
+        severity: text(input.problem_severity ?? input.problemSeverity) || null,
+        objective: text(input.objective),
+        currentState: text(input.current_state ?? input.currentState),
+        outcomes: outcomesOf(input),
+        scope: scopeOf(input.scope),
+        constraints: strings(input.constraints),
+        healthMetrics: strings(input.health_metrics ?? input.healthMetrics),
+        edgeCases: edgeCasesOf(input),
+        decisions: decisionsOf(input.decisions),
+        verification: verificationOf(input.verification),
+        implementationContext: implementationContextOf(input.implementation_context ?? input.implementationContext),
+    };
+}
+
+
+/***/ }),
+
+/***/ 2952:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+"use strict";
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.repoChoiceActionSchema = exports.repoChoiceAlternativeSchema = exports.repoChoiceProposalsSchema = exports.repoChoiceProposalSchema = exports.repoChoiceClaimSchema = void 0;
+exports.repoChoiceProjection = repoChoiceProjection;
+exports.validateRepoChoiceGraph = validateRepoChoiceGraph;
+exports.readRepoChoices = readRepoChoices;
+exports.mergeRepoChoiceProposals = mergeRepoChoiceProposals;
+exports.repoChoiceSnapshotFields = repoChoiceSnapshotFields;
+exports.repoChoiceProposalsForAdoption = repoChoiceProposalsForAdoption;
+const zod_1 = __nccwpck_require__(6875);
+const briefChoices_1 = __nccwpck_require__(8742);
+/** Repository agents may propose questions, never supply the human's judgment. The descriptions
+ *  reach agents through the MCP tool schemas, which carry no other account of these fields. */
+const claimShape = briefChoices_1.briefClaimSchema.shape;
+exports.repoChoiceClaimSchema = zod_1.z.strictObject({
+    field: claimShape.field.describe('The spec field this claim joins when a person accepts the choice.'),
+    text: claimShape.text.describe('The outcome, constraint or edge-case behavior, worded as an observable result. For an edgeCase claim this is the expected behavior.'),
+    scenario: claimShape.scenario.describe('Required for an edgeCase claim: the situation the expected behavior applies to.'),
+}, { error: 'Use a claim object such as {"field":"outcome","text":"Staff receive an email."}. For field "edgeCase", include scenario.' }).superRefine((claim, ctx) => {
+    if (claim.field === 'edgeCase' && !claim.scenario?.trim()) {
+        ctx.addIssue({ code: 'custom', path: ['scenario'], message: 'An edge-case claim requires a scenario' });
+    }
+});
+const proposalShape = briefChoices_1.briefChoiceProposalSchema.shape;
+exports.repoChoiceProposalSchema = briefChoices_1.briefChoiceProposalSchema.omit({ settledBy: true }).extend({
+    id: proposalShape.id.describe('Stable id for this choice. Never reuse an id for a different question.'),
+    question: proposalShape.question.describe('The product decision the request leaves open, asked so a person can answer it.'),
+    recommendation: proposalShape.recommendation.describe('The answer you recommend. It stays an assumption until a person accepts it.'),
+    alternative: proposalShape.alternative.describe('The strongest other answer a person could reasonably choose.'),
+    reason: proposalShape.reason.describe('Why you recommend it, from the request, the code or the evidence.'),
+    cost: proposalShape.cost.describe('What the recommendation gives up compared with the alternative.'),
+    reopenTrigger: proposalShape.reopenTrigger.describe('Suggest an observable change that would put this answer in doubt. Never invent thresholds or attribute the suggestion to the owner.'),
+    dependsOn: proposalShape.dependsOn.describe('Parent choices this one assumes, each with the parent answer the recommendation was drafted against. If a parent is answered differently, this choice needs review again.'),
+    claims: zod_1.z.array(exports.repoChoiceClaimSchema).min(1).max(8).describe('What accepting the recommendation adds to the spec. They enter outcomes, constraints or edge cases only when a person accepts the choice, so do not also write them into those fields. A saved choice cannot be edited.'),
+}).strict();
+exports.repoChoiceProposalsSchema = zod_1.z.array(exports.repoChoiceProposalSchema).max(12).superRefine((choices, ctx) => {
+    const seen = new Set();
+    choices.forEach((choice, index) => {
+        if (seen.has(choice.id))
+            ctx.addIssue({ code: 'custom', path: [index, 'id'], message: 'Duplicate choice ID' });
+        seen.add(choice.id);
+    });
+});
+/** A different answer to a choice, as a reviewer or the keyless answer tool supplies it. Bounded
+ * exactly as a stored choice is, so an accepted alternative is always a readable record. */
+exports.repoChoiceAlternativeSchema = zod_1.z.object({
+    answer: zod_1.z.string().trim().min(1).max(1000),
+    cost: zod_1.z.string().trim().min(1).max(1000).optional(),
+    reopenTrigger: zod_1.z.string().trim().min(1).max(1000).optional(),
+    claims: zod_1.z.array(exports.repoChoiceClaimSchema).min(1).max(8),
+}).strict();
+exports.repoChoiceActionSchema = zod_1.z.discriminatedUnion('action', [
+    zod_1.z.object({ action: zod_1.z.literal('use') }).strict(),
+    zod_1.z.object({ action: zod_1.z.literal('defer') }).strict(),
+    zod_1.z.object({ action: zod_1.z.literal('exclude') }).strict(),
+    zod_1.z.object({ action: zod_1.z.literal('delegate') }).strict(),
+    zod_1.z.object({ action: zod_1.z.literal('change'), alternative: exports.repoChoiceAlternativeSchema }).strict(),
+]);
+/** Audit stamps do not change the semantic decision. IDs and dependency answers do. */
+function repoChoiceProjection(value, ignoreClaimIds = false) {
+    const { resolvedBy: _actor, resolvedAt: _time, ...choice } = briefChoices_1.briefChoiceSchema.parse(value);
+    return {
+        ...choice,
+        ...(choice.claims ? { claims: choice.claims.map(claim => ignoreClaimIds
+                ? { field: claim.field, text: claim.text, ...(claim.scenario ? { scenario: claim.scenario } : {}) }
+                : claim) } : {}),
+    };
+}
+function validateRepoChoiceGraph(choices) {
+    if (choices.length > 12)
+        throw new Error('At most 12 product choices are allowed');
+    const byId = new Map(choices.map(choice => [choice.id, choice]));
+    if (byId.size !== choices.length)
+        throw new Error('Duplicate choice ID');
+    const visiting = new Set();
+    const visited = new Set();
+    function visit(id) {
+        if (visiting.has(id))
+            throw new Error('Cyclic choice dependencies');
+        if (visited.has(id))
+            return;
+        const choice = byId.get(id);
+        if (!choice)
+            throw new Error('Unknown parent choice');
+        visiting.add(id);
+        for (const parent of choice.dependsOn || [])
+            visit(parent.id);
+        visiting.delete(id);
+        visited.add(id);
+    }
+    choices.forEach(choice => visit(choice.id));
+}
+/** Strict on existing data too: corruption must not turn an unanswered question into clearance. */
+function readRepoChoices(context) {
+    if (!context || typeof context !== 'object')
+        return [];
+    const values = context.briefChoices;
+    if (values === undefined)
+        return [];
+    const choices = zod_1.z.array(briefChoices_1.briefChoiceSchema).max(12).parse(values);
+    validateRepoChoiceGraph(choices);
+    return choices;
+}
+function proposalOf(choice) {
+    const { state: _state, resolvedBy: _actor, resolvedAt: _time, resolutionReason: _reason, isQuarantined: _quarantined, settledBy: _source, answer: _answer, assurance: _assurance, source: _answerSource, anchor: _anchor, applied: _applied, ...proposal } = choice;
+    return { ...proposal, claims: proposal.claims?.map(({ id: _id, ...claim }) => claim) };
+}
+/**
+ * A new proposal's `dependsOn.answer` must quote one of its parent's answers exactly. The resolver
+ * compares verbatim (choiceDependencyError), so a paraphrase ("At the end of the paid period" for
+ * a longer recommendation, Fieldnote run 4) made "Use this" on the dependent refuse as if the
+ * parent's answer had changed. Checked where an agent authors choices, so the agent that wrote the
+ * paraphrase is the one told to fix it.
+ */
+function dependencyAnswerError(proposal, choices) {
+    for (const dependency of proposal.dependsOn || []) {
+        const parent = choices.find(choice => choice.id === dependency.id);
+        if (!parent)
+            continue; // an unknown parent is validateRepoChoiceGraph's error
+        if (!parent.recommendation)
+            return `Choice ${proposal.id} depends on the unanswered question "${parent.question}". Record that answer before proposing dependent behavior.`;
+        if (dependency.answer !== parent.recommendation && dependency.answer !== parent.alternative) {
+            return `Choice ${proposal.id} depends on "${parent.question}" with an answer that is neither its recommendation nor its alternative. Quote one of them exactly, for example: "${parent.recommendation}"`;
+        }
+    }
+}
+function mergeRepoChoiceProposals(context, input, mintId, opts = {}) {
+    const stored = readRepoChoices(context);
+    if (input === undefined)
+        return stored;
+    const proposals = exports.repoChoiceProposalsSchema.parse(input);
+    if (opts.exactDependencyAnswers) {
+        const known = [...stored, ...proposals];
+        for (const proposal of proposals) {
+            if (stored.some(choice => choice.id === proposal.id))
+                continue;
+            const error = dependencyAnswerError(proposal, known);
+            if (error)
+                throw new Error(error);
+        }
+    }
+    const next = [...stored];
+    for (const proposal of proposals) {
+        const existing = stored.find(choice => choice.id === proposal.id);
+        if (existing) {
+            if (JSON.stringify(proposalOf(existing)) !== JSON.stringify(proposal)) {
+                throw new Error(`Choice ${proposal.id} already exists with different content`);
+            }
+            continue;
+        }
+        next.push({ ...proposal, state: 'open', claims: proposal.claims.map(claim => ({ ...claim, id: mintId() })) });
+    }
+    validateRepoChoiceGraph(next);
+    return next;
+}
+/** Omit empty members to preserve every existing no-choice revision. */
+function repoChoiceSnapshotFields(context) {
+    const choices = readRepoChoices(context);
+    const unknown = !!context && typeof context === 'object'
+        && context.briefChoiceReadinessUnknown === true;
+    return {
+        ...(choices.length ? { productChoices: choices.map(choice => repoChoiceProjection(choice)) } : {}),
+        ...(unknown ? { productChoiceReadinessUnknown: true } : {}),
+    };
+}
+/** Adoption imports proposals, not local assertions of human authority. */
+function repoChoiceProposalsForAdoption(context) {
+    if (context && typeof context === 'object' && context.briefChoiceReadinessUnknown) {
+        throw new Error('Restore the missing choice records before adoption');
+    }
+    const choices = readRepoChoices(context);
+    if (!choices.length)
+        return undefined;
+    if (choices.some(choice => choice.kind === 'question' || choice.kind === 'answer')) {
+        throw new Error('Assisted questions and answers cannot yet be adopted into a repository-owned workspace intent. Keep this intent local or use the workspace intake.');
+    }
+    const judged = choices.filter(choice => choice.state !== 'open' || choice.isQuarantined !== undefined
+        || choice.settledBy !== undefined || choice.resolvedBy !== undefined || choice.resolvedAt !== undefined
+        || choice.resolutionReason !== undefined || choice.answer !== undefined || choice.assurance !== undefined
+        || choice.source !== undefined || choice.anchor !== undefined || choice.applied !== undefined);
+    if (judged.length) {
+        // Named by question, so the person knows which answers team review will ask for again.
+        throw new Error(`Adoption can import only open choice proposals, not local judgments. ${judged.length === 1 ? 'This choice carries' : 'These choices carry'} a local answer or resolution: ${judged.map(choice => `"${choice.question}"`).join(', ')}. Return each to open before retrying: with answer_product_choice action reopen (keyless mode), or by hand, by resetting the choice to state: open and removing its resolution, answer, settlement, and quarantine metadata. Or remove the choice. Record the human answer through team review after adoption.`);
+    }
+    return exports.repoChoiceProposalsSchema.parse(choices.map(proposalOf));
+}
+
+
+/***/ }),
+
+/***/ 8720:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
 
 "use strict";
 
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.readFrontmatterScope = readFrontmatterScope;
+exports.readScopeSection = readScopeSection;
+const normalize_1 = __nccwpck_require__(39);
 function items(value) {
     const list = Array.isArray(value) ? value : [value];
     return list.filter((item) => typeof item === 'string').map(item => item.trim()).filter(Boolean);
@@ -12690,10 +17923,9 @@ function items(value) {
 /**
  * The scope a file's frontmatter declares, or undefined when it names nothing.
  *
- * Frontmatter is the only place IntentSpec v1.2 defines `scope`, so it wins over a `## Scope`
- * section, which is Pathmode's own rendering. Until 2026-12-24 the MCP reader ignored it and the
- * browser reader let the section win, so an agent could be told a different boundary than the file
- * declared, or none. A bare string where a list belongs is read as one item: it is invalid, but
+ * It wins over a `## Scope` section (SPEC.md section 5), which v1.2 did not define. Until 2026-12-24
+ * the MCP reader ignored it and the browser reader let the section win, so an agent could be told a
+ * different boundary than the file declared, or none. A bare string where a list belongs is read as one item: it is invalid, but
  * dropping it would lift a limit the author wrote.
  */
 function readFrontmatterScope(value) {
@@ -12706,6 +17938,11 @@ function readFrontmatterScope(value) {
     if (items(outOfScope).length)
         scope.outOfScope = items(outOfScope);
     return scope.inScope || scope.outOfScope ? scope : undefined;
+}
+/** The scope a `## Scope` section lists, or null when it lists nothing. Same rules as normalize.ts. */
+function readScopeSection(lines) {
+    const { scope } = (0, normalize_1.scopeOf)(lines);
+    return scope.inScope || scope.outOfScope ? scope : null;
 }
 
 
@@ -12743,11 +17980,12 @@ exports.renderClaimJudgmentSummary = renderClaimJudgmentSummary;
 exports.renderOutcomeMeasurementDefinition = renderOutcomeMeasurementDefinition;
 exports.toSerializableChecks = toSerializableChecks;
 exports.renderAuthorizationGateText = renderAuthorizationGateText;
+exports.withoutAuthorizationGate = withoutAuthorizationGate;
 exports.renderConfirmationsBody = renderConfirmationsBody;
 exports.normalizeCaption = normalizeCaption;
 exports.isGeneratedCaption = isGeneratedCaption;
-exports.nestFieldHeadings = nestFieldHeadings;
 exports.serializeIntentMd = serializeIntentMd;
+const writeText_1 = __nccwpck_require__(6396);
 const intakeReview_1 = __nccwpck_require__(7394);
 // ── Small helpers ───────────────────────────────────────────────────────────
 exports.CLAIM_JUDGMENT_GUIDANCE = 'Claim judgments are advisory: they neither authorize nor block implementation. Whole-proposal authorization governs implementation of the exact revision, subject to the other readiness gates. Preserve reviewer feedback; propose corrections for review rather than silently changing the authorized scope.';
@@ -12759,7 +17997,7 @@ function renderClaimJudgmentSummary(judgments, source) {
         '## Reviewer Judgments on Specific Claims',
         `_${exports.CLAIM_JUDGMENT_GUIDANCE}_`,
         'Snapshot at export; reviewer identities and reasons remain in Pathmode.',
-        ...judgments.map(j => `- ${j.claim}: ${j.judgment} (${j.changedSinceJudged ? 'earlier wording; current wording is not judged by this record' : 'current wording at export'}).\n  Current claim: ${j.currentText.replace(/\s+/g, ' ').trim()}`),
+        ...judgments.map(j => `- ${j.claim}: ${j.judgment} (${j.changedSinceJudged ? 'earlier wording; current wording is not judged by this record' : 'current wording at export'}).\n  Current claim: ${(0, writeText_1.lineText)(j.currentText)}`),
         ...(source ? [`Review details and current state: ${source}`] : []),
     ].join('\n\n');
 }
@@ -12775,12 +18013,12 @@ const VERIFICATION_KIND_SET = new Set(VERIFICATION_KIND_ORDER);
 function nonEmpty(v) {
     return typeof v === 'string' && v.trim().length > 0;
 }
-/** YAML double-quoted scalars. Both writers used to interpolate raw, so a product named `The "Real"
- *  One` produced a file gray-matter could not parse. */
+/** YAML double-quoted scalars, which JSON strings are. Both writers used to interpolate raw, so a
+ *  product named `The "Real" One` produced a file gray-matter could not parse. */
 function yamlScalar(value) {
     if (typeof value === 'number')
         return String(value);
-    return `"${String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+    return JSON.stringify(String(value));
 }
 function outcomeOf(o) {
     return typeof o === 'string' ? { text: o } : o;
@@ -12806,13 +18044,17 @@ function renderOutcomeMeasurementDefinition(measurement) {
 function constraintOf(c) {
     return typeof c === 'string' ? { text: c } : c;
 }
-/** `backed by:` suffix on its own indented bullet. Empty when nothing resolved, so callers append
- *  unconditionally. */
-function backedBySuffix(refs, indent = '  ') {
-    const clean = (refs || []).filter(nonEmpty);
-    if (!clean.length)
-        return '';
-    return `\n${indent}- backed by: ${clean.join('; ')}`;
+/**
+ * Which reviewed evidence backs which claim, for `## Supporting Evidence`. No reader takes that section
+ * into a field. Until v1.3 this was a bullet under the claim, and every bullet is an item (SPEC.md
+ * section 5): `backed by: …` became an outcome of its own, and the next outcome lost its measurement.
+ * The claim is quoted, not numbered, so the line cannot come to stand for another one.
+ */
+function backingLines(kind, claims) {
+    return claims.flatMap(({ text, backedBy }) => {
+        const refs = (backedBy || []).filter(nonEmpty).map(writeText_1.lineText);
+        return refs.length ? [`- ${kind} "${(0, writeText_1.lineText)(text)}", backed by: ${refs.join('; ')}`] : [];
+    });
 }
 /** Read verification uniformly as a check collection: canonical `checks[]` plus the legacy
  *  {manual,unit,e2e} buckets, which are adapted rather than dropped. */
@@ -12851,9 +18093,12 @@ function groupChecks(v) {
         .filter(g => g.checks.length > 0);
 }
 function checkLine(c) {
-    const verifies = nonEmpty(c.verifies) ? ` (verifies: ${c.verifies})` : '';
-    const status = nonEmpty(c.status) && c.status !== 'unknown' ? ` [${c.status}]` : '';
-    return `${c.description}${verifies}${status}`;
+    const verifies = nonEmpty(c.verifies) ? ` (verifies: ${(0, writeText_1.lineText)(c.verifies)})` : '';
+    const line = `${(0, writeText_1.lineText)(c.description)}${verifies}`;
+    if (nonEmpty(c.status) && c.status !== 'unknown')
+        return `${line} [${c.status}]`;
+    // Words of its own that look like a status would be read as one.
+    return /\[(?:unknown|passing|failing)\]$/i.test(line) ? `${line} [unknown]` : line;
 }
 // ── The authorization gate ──────────────────────────────────────────────────
 /**
@@ -12869,10 +18114,27 @@ function renderAuthorizationGateText(opts) {
     if (opts.origin !== 'agent' || opts.authorization === 'authorized')
         return '';
     if (opts.authorization === 'rejected') {
-        const note = nonEmpty(opts.authorizationNote) ? ` The human's note: "${opts.authorizationNote}".` : '';
+        const note = nonEmpty(opts.authorizationNote) ? ` The human's note: "${(0, writeText_1.lineText)(opts.authorizationNote)}".` : '';
         return `> **REJECTED BY HUMAN REVIEW — DO NOT IMPLEMENT.** This spec was proposed by an agent and a human rejected it.${note} Revise the proposal per the note, or ask your operator before proceeding.\n\n`;
     }
     return `> **PENDING HUMAN AUTHORIZATION — DO NOT IMPLEMENT YET.** This spec was proposed by an agent and no human has authorized it. Ask your operator to review it in Pathmode before building against it.\n\n`;
+}
+/**
+ * Text of `lines` without a banner this file wrote. The next write replaces the banner, so it is not the
+ * author's, but whatever is typed under it, or after it on the same line, is.
+ */
+function withoutAuthorizationGate(lines) {
+    let inWrapped = false;
+    return lines.flatMap(line => {
+        if (!/^> \*\*(?:REJECTED BY HUMAN REVIEW — DO NOT IMPLEMENT|PENDING HUMAN AUTHORIZATION — DO NOT IMPLEMENT YET)\./.test(line)) {
+            inWrapped &&= /^>/.test(line);
+            return inWrapped ? [] : [line];
+        }
+        const rest = line.match(/^.*?(?:before building against it|or ask your operator before proceeding)\.(.*)$/)?.[1];
+        // An editor may have wrapped the banner over several lines.
+        inWrapped = rest === undefined;
+        return rest?.trim() ? [rest.trim()] : [];
+    });
 }
 // ── Confirmations ───────────────────────────────────────────────────────────
 /**
@@ -12902,7 +18164,7 @@ function renderConfirmationsBody(records) {
             const v = c[key];
             if (!nonEmpty(v))
                 continue;
-            out.push(`- ${key}: ${v.replace(/\s+/g, ' ').trim()}`);
+            out.push(`- ${key}: ${(0, writeText_1.lineText)(v)}`);
         }
     }
     return out.join('\n');
@@ -12924,13 +18186,12 @@ exports.INTENT_MD_FRONTMATTER_KEYS = FRONTMATTER_ORDER;
  * Captions this codebase writes into an intent.md, as opposed to anything an author wrote.
  *
  * A caption is prose under a heading that is NOT content: it explains the section rather than
- * recording a decision. The readers exclude exactly these strings, which is why they live here,
+ * recording a decision. The readers never report exactly these strings as text they did not read, which is why they live here,
  * next to the code that emits them, and are imported rather than retyped. Excluding "all italic
  * prose" instead was wrong: an author writing `*Must not slow down page load.*` under
- * Constraints means it, and reporting that section as absent is the accusation the four-state
- * gate exists to stop making.
+ * Constraints means it, and has to be told that it did not count.
  *
- * Adding a caption anywhere means adding it here, or the reader will grade it as content.
+ * Adding a caption anywhere means adding it here, or a preflight will quote it back to the author.
  */
 exports.VERIFICATION_FEEDBACK_CAPTION = '_A feedback loop, not just a test list._';
 /** Written by lib/scan/draftIntentMd.ts when a pre-account draft has no verification yet. */
@@ -12952,58 +18213,6 @@ const NORMALIZED_CAPTIONS = new Set(exports.GENERATED_CAPTIONS.map(normalizeCapt
 function isGeneratedCaption(line) {
     return NORMALIZED_CAPTIONS.has(normalizeCaption(line));
 }
-const ATX_HEADING = /^(#{1,6})(?=\s|$)/;
-const FENCE_MARKER = /^\s*(`{3,}|~{3,})/;
-/**
- * Keep headings inside a field's text below the section that holds it.
- *
- * Field text is written verbatim, and agents put `##` sub-headings into it (the implementation
- * context tool asks for Markdown with sub-headings). Every reader splits the file on `## `, so
- * each of those became a section of its own: the reader lost the field text after it, and a save
- * could not tell the author's own `## Open questions` from a sub-heading it had written itself.
- * Shifting the field's headings so the shallowest sits at `floor` keeps every `##` in the file a
- * field or the author's, and keeps their hierarchy: all of them move by the same number of levels,
- * capped at six. Headings inside fenced code or HTML comments are content, not structure, and stay.
- * Text whose headings already sit at or below `floor` is returned unchanged, so this is idempotent.
- */
-function nestFieldHeadings(text, floor) {
-    const lines = text.split('\n');
-    const headingAt = [];
-    let fence = null;
-    let inComment = false;
-    lines.forEach((line, i) => {
-        const marker = !inComment ? line.match(FENCE_MARKER) : null;
-        if (marker) {
-            const char = marker[1][0];
-            const len = marker[1].length;
-            if (!fence)
-                fence = { char, len };
-            else if (char === fence.char && len >= fence.len)
-                fence = null;
-            return;
-        }
-        if (fence)
-            return;
-        if (!inComment && ATX_HEADING.test(line))
-            headingAt.push(i);
-        const open = line.lastIndexOf('<!--');
-        const close = line.lastIndexOf('-->');
-        if (open !== -1 && open > close)
-            inComment = true;
-        else if (inComment && close !== -1)
-            inComment = false;
-    });
-    if (!headingAt.length)
-        return text;
-    const shallowest = Math.min(...headingAt.map(i => lines[i].match(ATX_HEADING)[1].length));
-    const shift = floor - shallowest;
-    if (shift <= 0)
-        return text;
-    for (const i of headingAt) {
-        lines[i] = lines[i].replace(ATX_HEADING, hashes => '#'.repeat(Math.min(6, hashes.length + shift)));
-    }
-    return lines.join('\n');
-}
 /**
  * Every `##` heading this writer emits. A save that rebuilds intent.md regenerates these, so the
  * previous file's copies are never carried across (packages/mcp-server/src/author-content.ts).
@@ -13015,8 +18224,9 @@ exports.INTENT_MD_SECTION_HEADINGS = [
     'Reviewer Judgments on Specific Claims', 'Confirmations', 'Draft review only',
 ];
 function serializeIntentMd(spec, opts = {}) {
-    const outcomeMeasurements = (spec.outcomes || [])
-        .map(outcomeOf)
+    // Positions count the outcomes that are written, so one without text cannot shift them.
+    const outcomes = (spec.outcomes || []).map(outcomeOf).filter(o => nonEmpty(o.text));
+    const outcomeMeasurements = outcomes
         .map((outcome, index) => outcome.measurement ? { outcome: index, ...outcome.measurement } : null)
         .filter((entry) => entry !== null);
     const values = {
@@ -13071,7 +18281,7 @@ function serializeIntentMd(spec, opts = {}) {
         sections.push(gate);
         sections.push('');
     }
-    sections.push(`# ${spec.title || 'Untitled Intent'}`);
+    sections.push(`# ${(0, writeText_1.lineText)(spec.title) || 'Untitled Intent'}`);
     if (opts.reviewOnly || (0, intakeReview_1.intakeReviewPending)(spec))
         sections.push('', '## Draft review only', '', `IMPLEMENTATION BLOCKED: ${(0, intakeReview_1.intakeReviewPending)(spec) ? intakeReview_1.INTAKE_REVIEW_REQUIRED : 'answer or explicitly exclude the unresolved product choices before implementation.'}`);
     const space = opts.space;
@@ -13080,27 +18290,27 @@ function serializeIntentMd(spec, opts = {}) {
         sections.push('');
         sections.push('## Space Context');
         if (nonEmpty(space.productVision))
-            sections.push(`**Product Vision**: ${space.productVision}`);
+            sections.push(`**Product Vision**: ${(0, writeText_1.lineText)(space.productVision)}`);
         if (nonEmpty(space.northStar))
-            sections.push(`**North Star**: ${space.northStar}`);
+            sections.push(`**North Star**: ${(0, writeText_1.lineText)(space.northStar)}`);
         if (nonEmpty(space.targetAudience))
-            sections.push(`**Target Audience**: ${space.targetAudience}`);
+            sections.push(`**Target Audience**: ${(0, writeText_1.lineText)(space.targetAudience)}`);
         if (space.constraints?.length)
-            sections.push('**Constraints**: ' + space.constraints.join(', '));
+            sections.push('**Constraints**: ' + space.constraints.map(writeText_1.lineText).join(', '));
         if (space.principles?.length)
-            sections.push('**Principles**: ' + space.principles.join(', '));
+            sections.push('**Principles**: ' + space.principles.map(writeText_1.lineText).join(', '));
     }
     if (nonEmpty(spec.objective)) {
         sections.push('');
         sections.push('## Objective');
-        sections.push(nestFieldHeadings(spec.objective, 3));
+        sections.push((0, writeText_1.proseText)(spec.objective, 3));
     }
     // Heading text is the round-trip key (the reader keys sections by exact heading) — keep it
     // plain, exactly like Objective above.
     if (nonEmpty(spec.currentState)) {
         sections.push('');
         sections.push('## Current State');
-        sections.push(nestFieldHeadings(spec.currentState.trim(), 3));
+        sections.push((0, writeText_1.proseText)(spec.currentState, 3, { keepsFences: true }));
     }
     // Sits next to Current State on purpose: one is what the author says is true today, the other
     // is what the repo says. Same heading in both modes, so a handoff reads identically either way.
@@ -13115,21 +18325,19 @@ function serializeIntentMd(spec, opts = {}) {
         sections.push('');
         sections.push('## Decisions & Ruled-Out Alternatives');
         for (const d of decisions) {
-            sections.push(`- **${d.choice}**${nonEmpty(d.ruledOut) ? ` (instead of: ${d.ruledOut})` : ''} — ${d.reason}`);
+            sections.push(`- ${(0, writeText_1.boldText)(d.choice)}${nonEmpty(d.ruledOut) ? ` (instead of: ${(0, writeText_1.lineText)(d.ruledOut)})` : ''} — ${(0, writeText_1.lineText)(d.reason)}`);
             if (nonEmpty(d.reopenTrigger))
-                sections.push(`  - reopen if: ${d.reopenTrigger.trim()}`);
+                sections.push(`  - reopen if: ${(0, writeText_1.lineText)(d.reopenTrigger)}`);
         }
     }
-    const outcomes = (spec.outcomes || []).map(outcomeOf).filter(o => nonEmpty(o.text));
     if (outcomes.length) {
         sections.push('');
         sections.push('## Outcomes');
         // No priority prefix. The writer used to emit `[MUST] `, which is in neither SPEC.md nor the
         // normalization corpus, and neither parser strips it — so it read back as part of the
         // outcome text. Emitting a label the format cannot read back is worse than omitting it.
-        for (const o of outcomes) {
-            sections.push(`- [ ] ${o.text}${backedBySuffix(o.backedBy)}`);
-        }
+        for (const o of outcomes)
+            sections.push(`- [ ] ${(0, writeText_1.lineText)(o.text)}`);
     }
     if (spec.scope?.inScope?.length || spec.scope?.outOfScope?.length) {
         sections.push('');
@@ -13137,12 +18345,12 @@ function serializeIntentMd(spec, opts = {}) {
         if (spec.scope.inScope?.length) {
             sections.push('**In scope:**');
             for (const s of spec.scope.inScope)
-                sections.push(`- ${s}`);
+                sections.push((0, writeText_1.listItem)(s));
         }
         if (spec.scope.outOfScope?.length) {
             sections.push('**Out of scope:**');
             for (const s of spec.scope.outOfScope)
-                sections.push(`- ${s}`);
+                sections.push((0, writeText_1.listItem)(s));
         }
     }
     const constraints = (spec.constraints || []).map(constraintOf).filter(c => nonEmpty(c.text));
@@ -13150,17 +18358,23 @@ function serializeIntentMd(spec, opts = {}) {
         sections.push('');
         sections.push('## Constraints');
         for (const c of constraints)
-            sections.push(`- ${c.text}${backedBySuffix(c.backedBy)}`);
+            sections.push((0, writeText_1.listItem)(c.text));
     }
     const edgeCases = (spec.edgeCases || []).filter(ec => ec && nonEmpty(ec.scenario));
     if (edgeCases.length) {
         sections.push('');
         sections.push('## Edge Cases');
         for (const ec of edgeCases) {
-            sections.push(`- **${ec.scenario}**: ${ec.expectedBehavior}${backedBySuffix(ec.backedBy)}`);
+            // A colon at the end would stand inside the bold text, where it already separates the halves.
+            sections.push(`- ${(0, writeText_1.boldText)(ec.scenario.replace(/[\s:]+$/, ''))}: ${(0, writeText_1.lineText)(ec.expectedBehavior)}`.trimEnd());
         }
     }
-    const evidenceBody = renderCompactEvidence(opts.evidence);
+    const evidenceBody = [
+        ...renderCompactEvidence(opts.evidence),
+        ...backingLines('Outcome', outcomes),
+        ...backingLines('Constraint', constraints),
+        ...backingLines('Edge case', edgeCases.map(({ scenario, backedBy }) => ({ text: scenario, backedBy }))),
+    ];
     if (evidenceBody.length) {
         sections.push('');
         sections.push('## Supporting Evidence');
@@ -13170,7 +18384,7 @@ function serializeIntentMd(spec, opts = {}) {
         sections.push('');
         sections.push('## Health Metrics');
         for (const metric of spec.healthMetrics)
-            sections.push(`- ${metric}`);
+            sections.push((0, writeText_1.listItem)(metric));
     }
     const checkGroups = groupChecks(spec.verification);
     if (checkGroups.length) {
@@ -13204,7 +18418,7 @@ function serializeIntentMd(spec, opts = {}) {
  */
 function implementationContextBody(spec) {
     if (nonEmpty(spec.implementationContextText))
-        return [nestFieldHeadings(spec.implementationContextText.trim(), 3)];
+        return [(0, writeText_1.proseText)(spec.implementationContextText, 3, { keepsFences: true })];
     const ic = spec.implementationContext;
     if (!ic)
         return [];
@@ -13213,14 +18427,14 @@ function implementationContextBody(spec) {
         lines.push('### Relevant areas');
         for (const a of ic.relevantAreas) {
             if (nonEmpty(a?.path))
-                lines.push(`- \`${a.path}\`${nonEmpty(a.reason) ? ` — ${a.reason}` : ''}`);
+                lines.push(`- \`${(0, writeText_1.lineText)(a.path)}\`${nonEmpty(a.reason) ? ` — ${(0, writeText_1.lineText)(a.reason)}` : ''}`);
         }
     }
     if (nonEmpty(ic.currentBehavior)) {
         if (lines.length)
             lines.push('');
         lines.push('### Current behavior');
-        lines.push(nestFieldHeadings(ic.currentBehavior.trim(), 4));
+        lines.push((0, writeText_1.proseText)(ic.currentBehavior, 4, { keepsFences: true }));
     }
     if (ic.risks?.length) {
         if (lines.length)
@@ -13228,7 +18442,7 @@ function implementationContextBody(spec) {
         lines.push('### Risks');
         for (const r of ic.risks)
             if (nonEmpty(r))
-                lines.push(`- ${r.trim()}`);
+                lines.push((0, writeText_1.listItem)(r));
     }
     if (ic.verificationSuggestions?.length) {
         if (lines.length)
@@ -13236,7 +18450,7 @@ function implementationContextBody(spec) {
         lines.push('### Verification suggestions');
         for (const v of ic.verificationSuggestions)
             if (nonEmpty(v))
-                lines.push(`- ${v.trim()}`);
+                lines.push((0, writeText_1.listItem)(v));
     }
     return lines;
 }
@@ -13249,11 +18463,11 @@ function renderCompactEvidence(evidence) {
     const lines = [];
     const truncate = (s) => (s.length > 160 ? `${s.slice(0, 160)}…` : s);
     for (const q of items.filter(e => e.type === 'quote')) {
-        lines.push(`> "${truncate(q.content)}"${nonEmpty(q.source) ? ` — ${q.source}` : ''}`);
+        lines.push(`> "${truncate((0, writeText_1.lineText)(q.content))}"${nonEmpty(q.source) ? ` — ${(0, writeText_1.lineText)(q.source)}` : ''}`);
     }
     for (const e of items.filter(e => e.type !== 'quote')) {
         const severity = nonEmpty(e.severity) ? ` (${e.severity})` : '';
-        lines.push(`- [${e.type}]${severity} ${truncate(e.content)}${nonEmpty(e.source) ? ` — ${e.source}` : ''}`);
+        lines.push(`- [${e.type}]${severity} ${truncate((0, writeText_1.lineText)(e.content))}${nonEmpty(e.source) ? ` — ${(0, writeText_1.lineText)(e.source)}` : ''}`);
     }
     return lines;
 }
@@ -13277,7 +18491,7 @@ exports.standInHintFor = standInHintFor;
  * they are never listed in PARSED_SECTION_HEADINGS (packages/mcp-server/src/local-reader.ts), so
  * a save carries them across as author content. When the field one stands in for is absent, the
  * preflight names the section instead of reporting that nothing was written. Reading one would
- * change the IntentSpec format (SPEC.md section 2); naming one does not.
+ * change the IntentSpec format (SPEC.md section 5); naming one does not.
  *
  * `## What` is here rather than an outcomes alias because it usually states the solution
  * ("Build a dashboard"), and an outcome is the observable result (decided 2026-09-27). Held back:
@@ -13336,13 +18550,13 @@ function standInHintFor(field, standIns) {
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.FIELDS_BEYOND_SCHEMA = exports.INTENTSPEC_FIELDS = void 0;
 exports.unknownFieldWarnings = unknownFieldWarnings;
-/** Every top-level field IntentSpec v1.2 defines. unknownFields.test.ts holds this to the published schema. */
+/** Every top-level field IntentSpec v1.3 defines. unknownFields.test.ts holds this to the published schema. */
 exports.INTENTSPEC_FIELDS = [
     'id', 'status', 'version', 'objective', 'problemSeverity', 'userGoal', 'outcomes', 'healthMetrics',
     'verification', 'scope', 'constraints', 'edgeCases', 'evidence', 'strategicAlignment',
     'alignmentNotes', 'createdAt', 'updatedAt',
 ];
-/** Defined outside schema.json: the title (SPEC.md section 2), the published intent.md profile, and
+/** Defined outside schema.json: the title (SPEC.md section 5), the published intent.md profile, and
  *  the bookkeeping Pathmode writes. unknownFields.test.ts holds this to the writer's own list. */
 exports.FIELDS_BEYOND_SCHEMA = [
     'title', 'stage',
@@ -13381,6 +18595,1614 @@ function unknownFieldWarnings(frontmatter) {
             ? `Did you mean "${closest}"?`
             : 'IntentSpec does not define it, so other tools may ignore it.'}`;
     });
+}
+
+
+/***/ }),
+
+/***/ 5302:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+"use strict";
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.absentHintFor = absentHintFor;
+exports.readingWarnings = readingWarnings;
+const normalize_1 = __nccwpck_require__(39);
+const standInHeadings_1 = __nccwpck_require__(9176);
+const isUnread = (value) => {
+    const { field, heading, text } = (value ?? {});
+    return typeof field === 'string' && typeof heading === 'string'
+        && Array.isArray(text) && text.length > 0 && text.every(said => typeof said === 'string');
+};
+/** What a parser recorded. A spec that never came from a file has none. */
+const unreadIn = (notes) => (Array.isArray(notes.unreadText) ? notes.unreadText.filter(isUnread) : []);
+/** Why a check that read nothing did so, or undefined when the file holds nothing for it. */
+function absentHintFor(field, notes) {
+    const unread = unreadIn(notes).filter(entry => entry.field === field).map(normalize_1.unreadSentence);
+    return [(0, standInHeadings_1.standInHintFor)(field, notes.standInHeadings), ...unread].filter(Boolean).join(' ') || undefined;
+}
+/** Everything else the file says that counts for nothing. `hinted` are the fields absentHintFor covered. */
+function readingWarnings(notes, hinted) {
+    return [
+        ...(Array.isArray(notes.notInEffect) ? notes.notInEffect.filter((w) => typeof w === 'string') : []),
+        ...unreadIn(notes).filter(entry => !hinted.includes(entry.field)).map(normalize_1.unreadSentence),
+    ];
+}
+
+
+/***/ }),
+
+/***/ 5218:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+"use strict";
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.kindUnderLabel = kindUnderLabel;
+exports.verificationOf = verificationOf;
+exports.hasVerificationContent = hasVerificationContent;
+const normalize_1 = __nccwpck_require__(39);
+/** Canonical kind labels written by `VERIFICATION_KIND_LABELS` in intent-compiler.ts. */
+const LABEL_TO_KIND = {
+    'fastest check': 'fastest',
+    'shipped signal': 'shipped-signal',
+    'regression guard': 'regression-guard',
+    'manual check': 'manual',
+    'automated test': 'test',
+};
+/** Labels from older intent.md files. */
+const TEST_LABEL = /^(?:e2e|unit) tests?$/;
+/** The kind of the checks under a label, in lower case. `ours`: a label some version of the writer used. */
+function kindUnderLabel(label) {
+    if (Object.hasOwn(LABEL_TO_KIND, label))
+        return { kind: LABEL_TO_KIND[label], ours: true };
+    return { kind: TEST_LABEL.test(label) ? 'test' : 'manual', ours: TEST_LABEL.test(label) || label === '' || label === 'manual checks' };
+}
+/** Inverse of `renderCheckLine()`: `description (verifies: X) [passing]`. */
+function parseCheckLine(text) {
+    let description = text.trim();
+    const check = {};
+    const status = description.match(/\[(unknown|passing|failing)\]$/i);
+    if (status) {
+        check.status = status[1].toLowerCase();
+        description = description.slice(0, status.index).trim();
+    }
+    if (description.endsWith(')')) {
+        // Its value holds no `)`, so it starts after the one before last.
+        const from = description.lastIndexOf(')', description.length - 2) + 1;
+        const open = description.slice(from).search(/\(verifies:/i);
+        if (open !== -1) {
+            const value = description.slice(from + open + '(verifies:'.length, -1).trim();
+            if (value)
+                check.verifies = value;
+            description = description.slice(0, from + open).trim();
+        }
+    }
+    return { ...check, description };
+}
+/** The text of a label line, without its marks and its colon, which may stand inside the bold text. */
+const labelText = (line) => line.trim().replace(/:$/, '').trim().slice(2, -2).trim().replace(/:$/, '').trim().toLowerCase();
+/**
+ * The checks in a Verification section, in document order. Labels are optional (SPEC.md section 5), so
+ * an item under none, or under the author's own such as `**Smoke test**`, is a manual check rather than
+ * nothing, and its text is kept as written: only a canonical label promises the `(verifies: X) [passing]`
+ * form.
+ *
+ * Shared by the MCP server's parser and the browser's. While each had its own copy, a flat section
+ * earned 6/6 from one and 5/6 from the other.
+ */
+function verificationOf(lines) {
+    const groups = [{ label: '', lines: [] }];
+    for (const line of lines) {
+        if ((0, normalize_1.isLabel)(line))
+            groups.push({ label: labelText(line), lines: [] });
+        else
+            groups[groups.length - 1].lines.push(line);
+    }
+    const checks = groups.flatMap(({ label, lines: grouped }) => (0, normalize_1.itemsOf)(grouped, true).map((item) => {
+        const kind = Object.hasOwn(LABEL_TO_KIND, label) ? LABEL_TO_KIND[label] : undefined;
+        if (!kind)
+            return { kind: kindUnderLabel(label).kind, description: item };
+        const check = parseCheckLine(item);
+        return { kind, ...(check.description ? check : { description: item }) };
+    }));
+    return checks.length ? { checks } : {};
+}
+function hasVerificationContent(value) {
+    if (!value || typeof value !== 'object')
+        return false;
+    const v = value;
+    return !!(v.checks?.length || v.e2eTests?.length || v.unitTests?.length || v.manualChecks?.length);
+}
+
+
+/***/ }),
+
+/***/ 6396:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+"use strict";
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.boldText = exports.lineText = exports.joinLines = void 0;
+exports.listItem = listItem;
+exports.proseText = proseText;
+const normalize_1 = __nccwpck_require__(39);
+/**
+ * Field text for intent.md, written so that every reader gets all of it back.
+ *
+ * The readers follow SPEC.md section 5: an item ends at a blank line, comments and fenced blocks are not
+ * content, `##` opens a section. Text written as it was typed therefore lost whatever those rules leave
+ * out. An approved constraint with two paragraphs kept its approval and lost the second one (Codex
+ * review, 2026-12-24). record-round-trip.test.ts holds the writer to this.
+ */
+/** Readers drop a comment, and one that is never closed takes the rest of the file with it. */
+const showComments = (text) => text.replace(/<!--/g, '<\\!--');
+/**
+ * The lines of a text as one, joined the way the readers join a wrapped item. Spaces inside a line are the
+ * author's: `Order  History.csv` names another file than `Order History.csv` (Codex review, 2026-12-24).
+ * Pasted text can hold the Unicode line and paragraph separators, which end a line too.
+ */
+const joinLines = (text) => (0, normalize_1.plainText)(text).split(/[\n\u2028\u2029]/).map(line => line.trim()).filter(Boolean).join(' ');
+exports.joinLines = joinLines;
+/** Text on one line. */
+const lineText = (text) => (0, exports.joinLines)(showComments(text ?? ''));
+exports.lineText = lineText;
+/** Text on one line, inside `**`. A bold mark of its own would end the bold text early. */
+const boldText = (text) => `**${(0, exports.lineText)(text).replace(/\*{2,}|^\*|\*$/g, marks => marks.replace(/\*/g, '\\*'))}**`;
+exports.boldText = boldText;
+/** One list item. Text that starts with a checkbox of its own would lose it, unless another precedes it. */
+function listItem(text) {
+    const item = `- ${(0, exports.lineText)(text)}`;
+    return (0, normalize_1.isListItem)(item) && (0, normalize_1.itemText)(item) === (0, exports.lineText)(text) ? item : `- [ ] ${(0, exports.lineText)(text)}`;
+}
+const ATX_HEADING = /^(#{1,6})(?=\s|$)/;
+/**
+ * Keep headings inside a field's text below the section that holds it.
+ *
+ * Agents put `##` sub-headings into field text (the implementation context tool asks for Markdown with
+ * sub-headings). Every reader splits the file on `## `, so each of those became a section of its own:
+ * the reader lost the field text after it, and a save could not tell the author's own
+ * `## Open questions` from a sub-heading it had written itself.
+ * Shifting the field's headings so the shallowest sits at `floor` keeps every `##` in the file a
+ * field or the author's, and keeps their hierarchy: all of them move by the same number of levels,
+ * capped at six. Headings inside fenced code are content, not structure, and stay.
+ * Text whose headings already sit at or below `floor` is returned unchanged, so this is idempotent.
+ */
+function nestHeadings(lines, floor) {
+    const headings = new Set();
+    let fence = null;
+    lines.forEach((line, i) => {
+        if (fence) {
+            if ((0, normalize_1.closesFence)(line, fence))
+                fence = null;
+            return;
+        }
+        fence = (0, normalize_1.opensFence)(line);
+        if (!fence && ATX_HEADING.test(line))
+            headings.add(i);
+    });
+    const shift = floor - Math.min(...[...headings].map(i => lines[i].match(ATX_HEADING)[1].length));
+    if (shift <= 0 || !headings.size)
+        return lines;
+    return lines.map((line, i) => (headings.has(i) ? line.replace(ATX_HEADING, marks => '#'.repeat(Math.min(6, marks.length + shift))) : line));
+}
+/**
+ * Text of a section that is read as prose. `keepsFences`: whether that section's reader keeps fenced
+ * blocks. The format's own fields do not, so there a block is written as indented code, which Markdown
+ * shows the same way. A block left open is closed, or the rest of the file would be read as code.
+ */
+function proseText(text, floor, { keepsFences = false } = {}) {
+    const out = [];
+    let fence = null;
+    for (const line of (0, normalize_1.plainText)(text).trim().split('\n')) {
+        const opens = fence ? null : (0, normalize_1.opensFence)(line);
+        const marker = opens !== null || (fence !== null && (0, normalize_1.closesFence)(line, fence));
+        if (keepsFences)
+            out.push(fence || opens ? line : showComments(line));
+        else if (marker) {
+            if (out.length && out[out.length - 1])
+                out.push('');
+        }
+        else if (!fence)
+            out.push(showComments(line));
+        // A fence of the other kind inside the block would open one here.
+        else
+            out.push(line.trim() ? `    ${showComments(line).replace(/^(\s*)(?=`{3,}|~{3,})/, '$1\\')}` : '');
+        fence = opens ?? (marker ? null : fence);
+    }
+    if (fence && keepsFences)
+        out.push(fence.char.repeat(fence.length));
+    return nestHeadings(out, floor).join('\n').trimEnd();
+}
+
+
+/***/ }),
+
+/***/ 7753:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+"use strict";
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.asWrittenNow = asWrittenNow;
+exports.carryAuthorContent = carryAuthorContent;
+const util_1 = __nccwpck_require__(9023);
+const local_reader_1 = __nccwpck_require__(8963);
+const bodyLines_1 = __nccwpck_require__(2895);
+const normalize_1 = __nccwpck_require__(39);
+const serializeIntentMd_1 = __nccwpck_require__(229);
+const writeText_1 = __nccwpck_require__(6396);
+/**
+ * Author content an intent_save must not delete.
+ *
+ * A save rebuilds intent.md from the spec, so anything the parser does not read into a field was
+ * dropped on every save. A hand-written file lost the most. Anthropic's AI-native SDLC playbook
+ * writes an Author/Status line under the title and "Affected users and systems" and "Open
+ * questions" sections, none of which is an IntentSpec field, and the first repair save after a
+ * preflight deleted all three from the file the product owner had reviewed.
+ *
+ * So an update carries them across, verbatim and in their original order:
+ *   - the text above and below the title, placed back under the new title;
+ *   - every `##` section whose heading the parser does not read, the writer does not emit, and
+ *     the new file does not already hold, placed after the fields and before the machine
+ *     sections (Reviewer Judgments, Confirmations), which stay last;
+ *   - every alias section the parser did not read because something ahead of it for the same
+ *     field shadowed it: a heading tried first (`## Problem` beside `## Objective`), a frontmatter
+ *     objective, or frontmatter outcomes beside a `## Proposed outcome` holding only prose (a
+ *     section list overrides frontmatter, section prose does not), as long as the new file shadows
+ *     it too. Its heading is one the parser knows, but no field holds its text, and a save that
+ *     treats the heading as spec deletes that text. Whether a section is read is the reader's own
+ *     rule, applied to the whole file (readSectionHeadings), so every alias is judged the same way.
+ *
+ * A field's own section can hold text too that no field holds: a line above the constraints, a numbered
+ * list, a comment, an example in a fence. When the save leaves that field as it was, the section stays
+ * exactly as the author wrote it. When it changes a field that is a list, the text stays around the new
+ * items: answering one product choice once deleted two numbered constraints. Elsewhere it is returned in
+ * `lost`, so the reply can name it. In a connected file it is always `lost`: the workspace does not hold
+ * it, no reviewer saw it, and it would block the build (revision-sync.ts, unreviewedText).
+ *
+ * It is recomputed from the file being replaced on every save, so it is idempotent: a carried
+ * section is unrecognized again next time and carried again, never doubled.
+ *
+ * Ownership is never inferred from where a section sits or what it is called. The writer nests
+ * headings inside field text below the field's section (proseText in writeText.ts), so every `##` it
+ * writes is a field heading, and every other `##` in the file is the author's. A file written
+ * before that keeps its field sub-headings as `##` sections; each is carried once and listed.
+ *
+ * Not carried:
+ *   - the authorization banner above the title, which the writer regenerates;
+ *   - generated captions;
+ *   - a shadowed alias section the new file would read into a field, because the save emptied the
+ *     field whose heading shadowed it. Carrying it would turn the author's text into that field, so the
+ *     saved spec would not be the one the save wrote. It is reported in `dropped` instead of lost
+ *     silently.
+ *
+ * Only an update carries anything. On a create the previous file is a different intent, and its
+ * notes would be grafted onto one they were not written for (the same rule as confirmations).
+ */
+const WRITTEN = new Set(serializeIntentMd_1.INTENT_MD_SECTION_HEADINGS);
+const RECOGNIZED = new Set([...local_reader_1.PARSED_SECTION_HEADINGS, ...WRITTEN]);
+const MACHINE_SECTIONS = new Set(['Reviewer Judgments on Specific Claims', 'Confirmations']);
+const PARSED = new Set(local_reader_1.PARSED_SECTION_HEADINGS);
+const CANONICAL = new Map(Object.entries(normalize_1.SECTION_ALIASES).flatMap(([heading, aliases]) => aliases.map(alias => [alias, heading])));
+/**
+ * The body split the way the parser splits it: `##` opens a section, `#` ends one. A heading
+ * inside a fenced block or an HTML comment is content, as it is to the parser.
+ */
+function splitBody(body) {
+    let preamble = null;
+    const blocks = [];
+    // The title can be in the frontmatter, and a line typed above it is the author's too.
+    const above = [];
+    let current = above;
+    const open = (heading, lines) => {
+        blocks.push({ heading, lines });
+        current = lines;
+    };
+    const { lines, closer } = (0, bodyLines_1.scanBody)(body);
+    for (const { raw, heading } of lines) {
+        if (heading?.level === 2 && heading.text)
+            open(heading.text, []);
+        // The first H1 is the title; the text under it is the preamble. A later H1 ends a section and
+        // opens nothing, exactly as the parser reads it, and so does a `##` with no text. What follows
+        // is kept as a block of its own rather than lost.
+        else if (heading?.level === 1 && heading.text && preamble === null)
+            current = preamble = [];
+        else if (heading && heading.level <= 2)
+            open('', [raw]);
+        else
+            current.push(raw);
+    }
+    // A comment or fence the author never closed must not swallow what the save puts after it.
+    current.push(...closer);
+    return { preamble: joined(trimBlankLines((0, serializeIntentMd_1.withoutAuthorizationGate)(above)), trimBlankLines(preamble ?? [])), blocks };
+}
+const joined = (a, b) => (a.length && b.length ? [...a, '', ...b] : [...a, ...b]);
+function trimBlankLines(lines) {
+    let start = 0;
+    let end = lines.length;
+    while (start < end && !lines[start].trim())
+        start++;
+    while (end > start && !lines[end - 1].trim())
+        end--;
+    return lines.slice(start, end);
+}
+/** The generated reference under a claim that exports before v1.3 wrote. It is no text of anyone's. */
+const isBackingLine = (line) => /^\s+- backed by: (?:[\w-]+ [\w-]{8,}(?: \(\w+\))?(?:; |\s*$))+$/.test(line);
+/**
+ * `previous` with each item in the layout `next` has it in, so only a real difference shows. The writer
+ * used to keep the line breaks of an item's text, and what followed a blank line then read as loose text.
+ * Lines that together say exactly what one item of `next` says are that item.
+ */
+function asWrittenNow(raw, next) {
+    const previous = (0, normalize_1.plainText)(raw);
+    const texts = new Set((0, normalize_1.splitFrontmatter)(next).body.split('\n').filter(normalize_1.isListItem).map(line => (0, writeText_1.joinLines)(line.replace(MARKER, ''))));
+    const longest = Math.max(0, ...[...texts].map(text => text.length));
+    const { body, yaml } = (0, normalize_1.splitFrontmatter)(previous);
+    const lines = body.split('\n');
+    const out = [];
+    for (let i = 0; i < lines.length; i++) {
+        if (isBackingLine(lines[i]))
+            continue;
+        let end = i;
+        if ((0, normalize_1.isListItem)(lines[i])) {
+            let said = '';
+            for (let j = i; j < lines.length && (j === i || ((0, normalize_1.headingOf)(lines[j])?.level ?? 3) > 2) && said.length <= longest; j++) {
+                said = (0, writeText_1.lineText)(`${said}\n${j === i ? lines[j].replace(MARKER, '') : lines[j]}`);
+                if (j > i && lines[j].trim() && texts.has(said))
+                    end = j;
+            }
+            if (end > i)
+                out.push(`${lines[i].match(MARKER)[0]}${(0, writeText_1.lineText)(lines.slice(i, end + 1).join('\n').replace(MARKER, ''))}`);
+        }
+        if (end === i)
+            out.push(lines[i]);
+        i = end;
+    }
+    return yaml === null ? out.join('\n') : `${previous.slice(0, previous.length - body.length)}${out.join('\n')}`;
+}
+const MARKER = /^\s*[-*]\s+(?:\[.\]\s+)?/;
+/** The text of a field's section that no field holds, one entry per item, paragraph, comment or fence. */
+function textNoFieldHolds({ heading, lines }) {
+    const found = [];
+    let fence = null;
+    for (const { raw, text, fenced } of (0, bodyLines_1.scanBody)(lines.join('\n')).lines) {
+        // The reader keeps the fences of these two.
+        if (fenced && heading !== 'Implementation Context' && heading !== 'Current State') {
+            if (!fence)
+                found.push('');
+            (fence ??= []).push(raw);
+            found[found.length - 1] = (0, writeText_1.joinLines)(fence.join('\n'));
+            continue;
+        }
+        fence = null;
+        if (text !== raw && !fenced)
+            found.push((0, writeText_1.joinLines)(raw));
+    }
+    const read = (0, normalize_1.contentOf)(lines.join('\n')).split('\n').filter(line => !(0, serializeIntentMd_1.isGeneratedCaption)(line));
+    if (heading === 'Confirmations')
+        return [...found, ...read.filter(line => line.trim() && !(0, local_reader_1.isConfirmationLine)(line)).map(writeText_1.joinLines)];
+    if (heading === 'Decisions & Ruled-Out Alternatives') {
+        return [...found, ...read.filter(line => line.trim() && !(0, local_reader_1.isDecisionLine)(line)).map(writeText_1.joinLines)];
+    }
+    const unread = (0, normalize_1.unreadTextIn)(new Map([[heading, read]]));
+    const listed = !['Objective', 'Current State', 'Implementation Context'].includes(CANONICAL.get(heading) ?? heading);
+    return [
+        ...found,
+        ...unread.flatMap(({ text }) => text),
+        ...(heading === 'Scope' ? (0, normalize_1.scopeOf)(read).ignored.flatMap(({ items }) => items) : []),
+        ...(listed ? read.filter(line => (0, normalize_1.headingOf)(line.trim())).map(writeText_1.joinLines) : []),
+    ];
+}
+/** What the reader takes from a file, without its notes about what it left out. */
+function fieldsIn(content) {
+    const { standInHeadings: _standIns, notInEffect: _scope, unreadText: _unread, ...fields } = (0, local_reader_1.parseIntentMarkdown)(content);
+    return fields;
+}
+/** The `#` and `##` lines of a file, by line number. One in a code block or a comment is only text. */
+function headingLines(content) {
+    const { body } = (0, normalize_1.splitFrontmatter)(content);
+    const from = content.split('\n').length - body.split('\n').length;
+    return (0, bodyLines_1.scanBody)(body).lines.flatMap(({ heading }, i) => (heading && heading.level <= 2 ? [{ at: from + i, ...heading }] : []));
+}
+/** `content` with the body of its `## heading` section replaced, or null when it has no such section. */
+function withSection(content, heading, lines) {
+    const out = content.split('\n');
+    const headings = headingLines(content);
+    const found = headings.findIndex(({ level, text }) => level === 2 && text === heading);
+    if (found === -1)
+        return null;
+    const { at } = headings[found];
+    const end = headings[found + 1]?.at ?? out.length;
+    out.splice(at + 1, end - at - 1, ...trimBlankLines(lines), '');
+    return out.join('\n');
+}
+const LISTS = new Set(['Outcomes', 'Constraints', 'Health Metrics', 'Edge Cases']);
+/**
+ * The new items of a list section with the author's other text around them, in its own lines: what stood
+ * above the first item stays above, the rest goes below. `held`: the texts that are items now.
+ */
+function withLooseText(old, items, held) {
+    const above = [];
+    const below = [];
+    let into = above;
+    let inItem = false;
+    let inComment = false;
+    for (const { raw, text, fenced } of (0, bodyLines_1.scanBody)(old.join('\n')).lines) {
+        // An item's line can open a comment that hides the lines below it. Without its start, they would count.
+        const comment = fenced ? { text: '', open: inComment } : commentIn(raw, inComment);
+        inComment = comment.open;
+        const isItem = !fenced && (0, normalize_1.isListItem)(text);
+        if (isItem || (inItem && !fenced && text.trim() && !(0, normalize_1.endsItem)(text, false))) {
+            // A marker without text opens no item, so what follows it is text.
+            if (isItem) {
+                inItem = !!(0, normalize_1.itemText)(text);
+                into = below;
+            }
+            if (comment.text)
+                into.push(comment.text);
+            continue;
+        }
+        inItem = false;
+        if ((0, serializeIntentMd_1.isGeneratedCaption)(raw) || held.has(withoutMarker((0, writeText_1.joinLines)(raw))))
+            continue;
+        into.push(raw);
+    }
+    return joined(joined(trimBlankLines(above), trimBlankLines(items)), trimBlankLines(below));
+}
+/** The parts of a line that stand in a comment, and whether one is still open at its end. */
+function commentIn(line, open) {
+    let text = '';
+    for (let at = 0;;) {
+        const start = open ? at : line.indexOf('<!--', at);
+        if (start === -1)
+            return { text, open: false };
+        const end = line.indexOf('-->', open ? start : start + 4);
+        if (end === -1)
+            return { text: text + line.slice(start), open: true };
+        text += line.slice(start, end + 3);
+        at = end + 3;
+        open = false;
+    }
+}
+const withoutMarker = (text) => text.replace(/^(?:[-*+•]|\d{1,9}[.)])\s+(?:\[.\]\s+)?/, '');
+/** `keepInFields`: a section whose field did not change stays as written. Not for a connected file. */
+function carryAuthorContent(previous, replacement, { keepInFields = false } = {}) {
+    let next = replacement;
+    let body;
+    try {
+        previous = asWrittenNow(previous, replacement);
+        body = (0, local_reader_1.parseFrontmatter)(previous).content;
+    }
+    catch {
+        // Frontmatter the reader refuses to parse. The save path has already read this file, so
+        // this is unreachable in practice; carrying nothing is the safe answer if it is not.
+        return { content: next, carried: [], dropped: [], lost: [] };
+    }
+    const { preamble, blocks } = splitBody(body);
+    const keep = trimBlankLines(preamble.filter(line => !(0, serializeIntentMd_1.isGeneratedCaption)(line)));
+    const nextBlocks = splitBody((0, local_reader_1.parseFrontmatter)(next).content).blocks;
+    const target = fieldsIn(next);
+    const lost = [];
+    const keptIn = [];
+    const readBefore = (0, local_reader_1.readSectionHeadings)(previous);
+    // The new file with this one section added: whether the parser would read it there.
+    const nextWith = (block) => `${next.trimEnd()}\n\n## ${block.heading}\n${block.lines.join('\n')}\n`;
+    const sections = [];
+    const dropped = [];
+    /** Keep what a field's section says besides the field, or name it in `lost`. */
+    const carryFieldText = (block) => {
+        // The reader takes the last of two equal headings, so nothing in an earlier one is in a field.
+        // Nor is an objective the frontmatter overrides.
+        const shadowed = blocks[blocks.map(({ heading }) => heading).lastIndexOf(block.heading)] !== block
+            || (block.heading === 'Objective' && !readBefore.has('Objective'));
+        const text = shadowed ? trimBlankLines(block.lines).filter(line => line.trim()).map(writeText_1.joinLines) : textNoFieldHolds(block);
+        if (!text.length)
+            return;
+        const heading = CANONICAL.get(block.heading) ?? block.heading;
+        const written = nextBlocks.filter(other => other.heading === heading).flatMap(({ lines }) => lines);
+        if (shadowed && (0, writeText_1.joinLines)(written.join('\n')) === text.join(' '))
+            return;
+        const held = new Set((0, normalize_1.itemsOf)(written, true).map(writeText_1.joinLines));
+        if (keepInFields && !shadowed) {
+            const candidate = withSection(next, heading, block.lines);
+            if ((0, util_1.isDeepStrictEqual)(fieldsIn(candidate ?? nextWith(block)), target)) {
+                if (candidate === null)
+                    sections.push({ heading: block.heading, lines: trimBlankLines(block.lines) });
+                else {
+                    next = candidate;
+                    keptIn.push(`text in ${heading}`);
+                }
+                return;
+            }
+            const around = LISTS.has(heading) ? withLooseText(block.lines, written, held) : null;
+            const inPlace = around && withSection(next, heading, around);
+            if (around?.some(line => line.trim() && !(0, normalize_1.isThematicBreak)(line)) && (0, util_1.isDeepStrictEqual)(fieldsIn(inPlace ?? nextWith({ heading, lines: around })), target)) {
+                // Placed below with the author's other sections, so the next save finds it where this one put it.
+                if (inPlace === null)
+                    sections.push({ heading, lines: around });
+                else if (inPlace !== next) {
+                    next = inPlace;
+                    keptIn.push(`text in ${heading}`);
+                }
+                return;
+            }
+        }
+        const gone = text.filter(said => !held.has(withoutMarker(said)));
+        if (gone.length)
+            lost.push({ heading: block.heading, text: gone });
+    };
+    for (const block of blocks) {
+        // Workspace text such as `## Supporting Evidence`. A local save has nothing to write it from.
+        const fromWorkspace = WRITTEN.has(block.heading) && !PARSED.has(block.heading);
+        if (keepInFields && fromWorkspace && !nextBlocks.some(({ heading }) => heading === block.heading)) {
+            // Notes on single claims and a draft's status are about the version they were written for.
+            if (MACHINE_SECTIONS.has(block.heading) || block.heading === 'Draft review only') {
+                lost.push({ heading: block.heading, text: block.lines.filter(line => line.trim()).map(writeText_1.joinLines) });
+                continue;
+            }
+        }
+        else if (block.heading && RECOGNIZED.has(block.heading)) {
+            // The writer regenerates its own headings, and a heading the parser read is spec the new
+            // file holds. A parsed heading it did not read holds text no field does, so it is the
+            // author's, unless carrying it would make the new file read it.
+            if (WRITTEN.has(block.heading) || readBefore.has(block.heading)) {
+                // A `## Scope` the frontmatter scope overrode: the save does not keep it, so say so.
+                if (block.heading === 'Scope' && !readBefore.has('Scope') && trimBlankLines(block.lines).length)
+                    dropped.push('Scope');
+                else if (PARSED.has(block.heading))
+                    carryFieldText(block);
+                continue;
+            }
+            if (!(0, util_1.isDeepStrictEqual)(fieldsIn(nextWith(block)), target)) {
+                if (trimBlankLines(block.lines).length)
+                    dropped.push(block.heading);
+                continue;
+            }
+        }
+        // Placement and matching heading names do not establish ownership. Only skip a
+        // section when its complete content is already present in the replacement.
+        if (nextBlocks.some(candidate => candidate.heading === block.heading
+            && trimBlankLines(candidate.lines).join('\n') === trimBlankLines(block.lines).join('\n')))
+            continue;
+        const lines = trimBlankLines(block.lines);
+        if (!block.heading && lines.length === 0)
+            continue;
+        sections.push({ heading: block.heading, lines });
+    }
+    if (keep.length === 0 && sections.length === 0)
+        return { content: next, carried: keptIn, dropped, lost };
+    const out = next.split('\n');
+    const title = headingLines(next).find(({ level }) => level === 1)?.at ?? -1;
+    if (keep.length && title !== -1)
+        out.splice(title + 1, 0, '', ...keep);
+    if (sections.length) {
+        const rendered = sections.flatMap(section => [
+            '',
+            ...(section.heading ? [`## ${section.heading}`] : []),
+            ...section.lines,
+        ]);
+        const machine = headingLines(out.join('\n')).find(({ level, text }) => level === 2 && MACHINE_SECTIONS.has(text))?.at ?? -1;
+        if (machine === -1) {
+            while (out.length && !out[out.length - 1].trim())
+                out.pop();
+            out.push(...rendered, '');
+        }
+        else {
+            let at = machine;
+            while (at > 0 && !out[at - 1].trim())
+                at--;
+            out.splice(at, 0, ...rendered);
+        }
+    }
+    return {
+        content: out.join('\n'),
+        carried: [
+            ...(keep.length && title !== -1 ? ['text under the title'] : []),
+            ...keptIn,
+            ...sections.map(section => section.heading || section.lines[0].replace(/^#\s+/, '')),
+        ],
+        dropped,
+        lost,
+    };
+}
+
+
+/***/ }),
+
+/***/ 4294:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+"use strict";
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.isWorkspaceSource = void 0;
+exports.keepMeasurements = keepMeasurements;
+exports.unreadableMeasurements = unreadableMeasurements;
+exports.normalizedDocument = normalizedDocument;
+exports.carryAuthorFrontmatter = carryAuthorFrontmatter;
+const util_1 = __nccwpck_require__(9023);
+const normalize_1 = __nccwpck_require__(39);
+const scope_1 = __nccwpck_require__(8720);
+const serializeIntentMd_1 = __nccwpck_require__(229);
+const verificationSection_1 = __nccwpck_require__(5218);
+const writeText_1 = __nccwpck_require__(6396);
+const local_reader_1 = __nccwpck_require__(8963);
+/**
+ * Frontmatter an intent_save must not delete.
+ *
+ * A save rebuilds the frontmatter from the keys this package writes, so every other key was
+ * dropped, with nothing in the reply. Found 2026-12-24 while answering pathmodeio/intentspec#11:
+ * a team's `x-team` was gone after one save, and so were IntentSpec's own `evidence` and
+ * `strategicAlignment`. author-content.ts is the same rule for the body.
+ *
+ * The author's YAML is carried as text, so comments and block lists survive. If the text does not
+ * read back as the same value (it used an alias whose anchor stayed behind, or the front matter is
+ * JSON), the value is written as one line of JSON instead.
+ *
+ * Only a local save carries. In a connected file, frontmatter the record does not hold is text no
+ * reviewer saw, and it blocks the build (revision-sync.ts, frontmatterDifference). A connected save
+ * removes it and says so.
+ */
+/** Written by the shared serializer, but never by a local save, so the file's own copy is the only one. */
+const NOT_WRITTEN_LOCALLY = new Set(['space', 'severity']);
+/** The save regenerates these. One it left out was cleared on purpose (an old rejection note). */
+const REGENERATED = new Set(serializeIntentMd_1.INTENT_MD_FRONTMATTER_KEYS.filter(key => !NOT_WRITTEN_LOCALLY.has(key)));
+/** The reader takes these into a spec field, and the save wrote that field from the incoming spec. */
+const READ_INTO_FIELDS = new Set(['title', 'objective', 'outcomes', 'constraints', 'healthMetrics', 'edgeCases', 'verification']);
+/** The writer stamps `source` with the intent's address. It is a plain word, so a team may have its own. */
+const isWorkspaceSource = (value) => typeof value === 'string' && /^https?:\/\/[^/]+\/intent\/[^/]+$/.test(value);
+exports.isWorkspaceSource = isWorkspaceSource;
+/** `edgeCases: []` says "considered, none apply", which a missing key does not. */
+const EMPTY_LIST_FIELDS = ['constraints', 'healthMetrics', 'edgeCases', 'verification'];
+/** Whether the file declares this list empty and the new one holds nothing for it either. */
+function declaredEmpty(key, value, next) {
+    const field = EMPTY_LIST_FIELDS.find(name => name === key);
+    if (field === undefined || !Array.isArray(value) || value.length > 0)
+        return false;
+    return field === 'verification' ? !(0, verificationSection_1.hasVerificationContent)(next.verification) : !next[field].length;
+}
+const oneLine = (value) => (typeof value === 'string' ? (0, writeText_1.joinLines)(value) : '');
+/**
+ * What an edge case in the frontmatter says besides its two halves. The section a save or a pull
+ * writes has no place for it, so it goes, and is named: `id: ec-1`.
+ */
+function edgeCaseExtras(value) {
+    return !Array.isArray(value) ? [] : value.flatMap(entry => {
+        const { scenario: _scenario, expectedBehavior: _behavior, expected_behavior: _snake, ...rest } = (entry && typeof entry === 'object' ? entry : {});
+        return Object.entries(rest).map(([key, extra]) => `${key}: ${typeof extra === 'string' ? extra : JSON.stringify(extra)}`);
+    });
+}
+/**
+ * Outcomes with the measurement recipes a local save left out. The file keys a recipe by position,
+ * so it follows its outcome by exact text instead: an outcome that moved keeps it, one that was
+ * reworded does not, and is listed in `lost`. `measurement: null` clears a recipe on purpose.
+ */
+function keepMeasurements(incoming, previous) {
+    const textOf = (outcome) => (typeof outcome === 'string' ? outcome : outcome.text).trim();
+    const recipes = new Map(previous.flatMap(outcome => typeof outcome !== 'string' && outcome.measurement ? [[textOf(outcome), outcome.measurement]] : []));
+    const outcomes = incoming.map(outcome => {
+        const measurement = recipes.get(textOf(outcome));
+        if (!measurement || (typeof outcome !== 'string' && outcome.measurement !== undefined))
+            return outcome;
+        return { ...(typeof outcome === 'string' ? {} : outcome), text: textOf(outcome), measurement };
+    });
+    const present = new Set(incoming.map(textOf));
+    return { outcomes, lost: [...recipes.keys()].filter(text => !present.has(text)) };
+}
+/** How many recipes the file lists that the reader cannot use, so no outcome carries them. */
+function unreadableMeasurements(previous) {
+    try {
+        const entries = (0, local_reader_1.parseFrontmatter)(previous).data.outcomeMeasurements;
+        if (!Array.isArray(entries))
+            return 0;
+        const read = (0, local_reader_1.parseIntentMarkdown)(previous).outcomes.filter(outcome => typeof outcome !== 'string' && outcome.measurement);
+        return Math.max(0, entries.length - read.length);
+    }
+    catch {
+        return 0;
+    }
+}
+/** Which list an anchor such as `outcome:0` counts in (SPEC.md section 4.14). */
+const ANCHORED_LISTS = {
+    outcome: 'outcomes', edgeCase: 'edgeCases', constraint: 'constraints', healthMetric: 'healthMetrics',
+};
+/** The document as a validator reads it, which is what an anchor's number counts in. JSON is YAML, so
+ *  this covers `---json` files too. */
+function normalizedDocument(content) {
+    const { data, content: body } = (0, local_reader_1.parseFrontmatter)(content);
+    const read = (0, normalize_1.normalizeIntentMd)(`---\n${JSON.stringify(data)}\n---\n${body}`, JSON.parse);
+    return read.ok ? read.doc : { ...data };
+}
+/** The texts of one list, as an anchor can point at them. Order of the keys must not matter. */
+function anchorTargets(doc, list) {
+    const items = doc[list];
+    return !Array.isArray(items) ? [] : items.map(item => {
+        const { scenario, expectedBehavior, text } = (item && typeof item === 'object' ? item : { text: item });
+        return JSON.stringify([scenario ?? text, expectedBehavior ?? null]).replace(/(?:\\[nrt]|\s)+/g, ' ');
+    });
+}
+/**
+ * Evidence points at `outcome:0`, a position. When a save or a pull reorders the list, the position
+ * holds another outcome, and the evidence silently vouches for a claim nobody tied it to (Codex
+ * review, 2026-12-24). So a link follows the text it pointed at. When that text is gone, or occurs
+ * more than once, the link is taken off and reported, never guessed. The evidence itself stays.
+ *
+ * `objective` and `userGoal` are anchors too. One whose field the new file does not have would make a
+ * valid file fail validation, so it goes the same way. `keepsGoal`: the caller keeps `userGoal`.
+ */
+function moveEvidence(evidence, previous, next, keepsGoal) {
+    const unlinked = [];
+    const moves = new Map();
+    if (!Array.isArray(evidence))
+        return { value: evidence, moves, unlinked };
+    const before = normalizedDocument(previous);
+    const after = normalizedDocument(next);
+    const follow = (anchor) => {
+        if (anchor === 'objective')
+            return after.objective ? undefined : null;
+        if (anchor === 'userGoal')
+            return keepsGoal || after.userGoal ? undefined : null;
+        const [, kind, index] = typeof anchor === 'string' ? anchor.match(/^(\w+):(\d+)$/) ?? [] : [];
+        const list = kind !== undefined && Object.hasOwn(ANCHORED_LISTS, kind) ? ANCHORED_LISTS[kind] : undefined;
+        if (list === undefined)
+            return undefined;
+        const from = anchorTargets(before, list);
+        const to = anchorTargets(after, list);
+        if ((0, util_1.isDeepStrictEqual)(from, to))
+            return undefined;
+        const target = from[Number(index)];
+        const only = (texts) => texts.filter(text => text === target).length === 1;
+        return target !== undefined && only(from) && only(to) ? `${kind}:${to.indexOf(target)}` : null;
+    };
+    const value = evidence.map(item => {
+        if (!item || typeof item !== 'object' || !Array.isArray(item.anchors))
+            return item;
+        const anchors = [];
+        for (const anchor of item.anchors) {
+            const moved = follow(anchor);
+            if (moved === null) {
+                const said = String(item.excerpt ?? item.id ?? 'evidence').replace(/\s+/g, ' ');
+                unlinked.push(`${JSON.stringify(said.length > 80 ? `${said.slice(0, 77)}...` : said)} (was ${anchor})`);
+                continue;
+            }
+            if (moved !== undefined && moved !== anchor)
+                moves.set(String(anchor), moved);
+            anchors.push(moved ?? anchor);
+        }
+        const { anchors: _old, ...rest } = item;
+        return anchors.length || !item.anchors.length ? { ...rest, anchors } : rest;
+    });
+    return { value, moves, unlinked };
+}
+/** The author's own lines with the anchors moved, so comments and layout survive a reorder. */
+function moveInText(lines, moves) {
+    return lines.map(line => line.replace(/\b[A-Za-z]+:\d+\b/g, anchor => moves.get(anchor) ?? anchor));
+}
+/** The lines of each top-level key, with the comment lines directly above it. */
+function keyBlocks(content) {
+    const blocks = new Map();
+    const lines = (0, normalize_1.plainText)(content).split('\n');
+    const end = lines.findIndex((line, i) => i > 0 && line.startsWith('---'));
+    let current = null;
+    let above = [];
+    for (const line of lines.slice(1, end === -1 ? undefined : end)) {
+        if (/^#/.test(line) || !line.trim()) {
+            above.push(line);
+            continue;
+        }
+        const key = line.match(/^(?:"([^"\\]+)"|'([^']+)'|([^\s"'#[\]{},&*!|>%@`-][^:]*?|-[^\s:][^:]*?))\s*:(?:\s|$)/);
+        if (key) {
+            current = [...above.filter(l => l.trim()), line];
+            blocks.set(key[1] ?? key[2] ?? key[3], current);
+        }
+        else if (current) {
+            current.push(...above, line);
+        }
+        above = [];
+    }
+    return blocks;
+}
+/** The comment lines a person wrote between the keys, without the ones in `next`. */
+function commentLines(previous, next) {
+    const header = (content) => ((0, normalize_1.splitFrontmatter)(content).yaml ?? '').split('\n').map(line => line.trimEnd());
+    const there = new Set(header(next));
+    return header(previous).filter(line => /^#/.test(line) && !there.has(line));
+}
+function insertKey(content, lines) {
+    const out = content.split('\n');
+    const end = out.findIndex((line, i) => i > 0 && line === '---');
+    out.splice(end, 0, ...lines);
+    return out.join('\n');
+}
+/** `next` with the lines added, or null when that changes anything but the one key. */
+function withKey(next, key, value, lines) {
+    try {
+        const candidate = insertKey(next, lines);
+        const before = (0, local_reader_1.parseFrontmatter)(next);
+        const after = (0, local_reader_1.parseFrontmatter)(candidate);
+        return after.content === before.content && (0, util_1.isDeepStrictEqual)(after.data, { ...before.data, [key]: value }) ? candidate : null;
+    }
+    catch {
+        return null;
+    }
+}
+/** `fromExport`: `next` came from the workspace export, which writes every generated key it holds. A
+ *  `severity` it leaves out was cleared in the workspace, not skipped by a local save. `clearsScope`: the
+ *  save emptied the scope, so one in the frontmatter must not stay in effect. */
+function carryAuthorFrontmatter(previous, next, carry, { fromExport = false, clearsScope = false } = {}) {
+    let data;
+    let written;
+    try {
+        data = (0, local_reader_1.parseFrontmatter)(previous).data;
+        written = (0, local_reader_1.parseFrontmatter)(next).data;
+    }
+    catch {
+        return { content: next, carried: [], removed: [], unlinked: [] };
+    }
+    const saved = (0, local_reader_1.parseIntentMarkdown)(next);
+    const ownSource = Object.hasOwn(data, 'source') && !(0, exports.isWorkspaceSource)(data.source);
+    const keys = Object.keys(data).filter(key => !Object.hasOwn(written, key) && (!REGENERATED.has(key) || (key === 'source' && ownSource))
+        && !(fromExport && NOT_WRITTEN_LOCALLY.has(key))
+        && (!READ_INTO_FIELDS.has(key) || declaredEmpty(key, data[key], saved))
+        // Older Pathmode exports wrote the number of evidence items here, not the items.
+        && !(key === 'evidence' && typeof data[key] === 'number'));
+    const extras = Object.hasOwn(written, 'edgeCases') ? []
+        : [edgeCaseExtras(data.edgeCases).join(', ')].filter(Boolean).map(said => `edgeCases, ${said}`);
+    if (ownSource && Object.hasOwn(written, 'source'))
+        extras.push(`source: ${oneLine(data.source) || JSON.stringify(data.source)}`);
+    if (!carry)
+        return { content: next, carried: [], removed: [...extras, ...keys, ...commentLines(previous, next)], unlinked: [] };
+    const blocks = keyBlocks(previous);
+    const carried = [];
+    const removed = [...extras];
+    const unlinked = [];
+    let content = next;
+    // The reader prefers `userGoal` to the H1, so beside the title this save wrote, another goal would
+    // rename the intent. The same words change nothing.
+    const renames = !!data.userGoal && oneLine(data.userGoal) !== oneLine(saved.title);
+    const keepsGoal = keys.includes('userGoal') && !renames;
+    for (const key of keys) {
+        // The save's `## Scope` replaces a frontmatter scope, and an export without one says the
+        // workspace has no scope: kept, the file would hold a limit nobody reading the workspace can
+        // see. A scope that lists nothing holds no limit.
+        const replaced = (key === 'userGoal' && renames)
+            || (key === 'scope' && ((0, local_reader_1.readSectionHeadings)(next).has('Scope') || ((fromExport || clearsScope) && !!(0, scope_1.readFrontmatterScope)(data[key]))));
+        const evidence = key === 'evidence' ? moveEvidence(data[key], previous, next, keepsGoal) : null;
+        const value = evidence ? evidence.value : data[key];
+        const lines = blocks.get(key);
+        const block = lines && evidence ? moveInText(lines, evidence.moves) : lines;
+        const asText = !replaced && block ? withKey(content, key, value, block) : null;
+        const result = replaced ? null
+            : asText ?? withKey(content, key, value, [`${JSON.stringify(key)}: ${JSON.stringify(value)}`]);
+        if (result === null) {
+            removed.push(key);
+            continue;
+        }
+        // Written as JSON, the value is whole, but a comment between its lines is not.
+        if (asText === null)
+            removed.push(...(lines ?? []).filter(line => /^\s+#/.test(line)).map(line => line.trim()));
+        unlinked.push(...evidence?.unlinked ?? []);
+        content = result;
+        carried.push(key);
+    }
+    // One at a time: a line that starts with # inside a block of text is not a comment, and is left out.
+    for (const line of commentLines(previous, content)) {
+        const candidate = insertKey(content, [line]);
+        try {
+            if (!(0, util_1.isDeepStrictEqual)((0, local_reader_1.parseFrontmatter)(candidate).data, (0, local_reader_1.parseFrontmatter)(content).data))
+                continue;
+        }
+        catch {
+            continue;
+        }
+        content = candidate;
+        carried.push(line);
+    }
+    return { content, carried, removed, unlinked };
+}
+
+
+/***/ }),
+
+/***/ 6284:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+"use strict";
+
+/**
+ * Intent Compiler — Zero-config intent spec builder for Claude Code.
+ *
+ * Provides:
+ * 1. A Socratic conversation prompt that turns Claude into a product thinking partner
+ * 2. Format generators for intent.md, .cursorrules, and CLAUDE.md
+ *
+ * Architecture: Claude Code IS the conversation engine. This module only provides
+ * the personality prompt and file format generators. No AI API calls happen here.
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.toVerificationChecks = toVerificationChecks;
+exports.getCompileIntentPrompt = getCompileIntentPrompt;
+exports.formatIntentMd = formatIntentMd;
+exports.formatCursorRules = formatCursorRules;
+exports.formatClaudeMdSection = formatClaudeMdSection;
+exports.formatOutcomeRubric = formatOutcomeRubric;
+exports.spliceConfirmationsSection = spliceConfirmationsSection;
+exports.renderConfirmationsSection = renderConfirmationsSection;
+exports.writeConfirmationRecord = writeConfirmationRecord;
+// Verification check collection. Mirrors lib/verification in the main app — this package is
+// standalone (own ncc build) and can't import it, so the type + adapter live here. `kind` is the
+const crypto_1 = __nccwpck_require__(6982);
+// The intent.md file format itself. Shared verbatim with the cloud writer
+// (lib/agentPromptGenerator.ts) so a spec crossing between local and connected mode keeps every
+// section — notably `## Confirmations` and the authorization gate, which each side used to drop.
+const serializeIntentMd_1 = __nccwpck_require__(229);
+const VERIFICATION_KIND_LABELS = {
+    fastest: 'Fastest check',
+    'shipped-signal': 'Shipped signal',
+    'regression-guard': 'Regression guard',
+    manual: 'Manual check',
+    test: 'Automated test',
+};
+const VERIFICATION_KIND_ORDER = ['fastest', 'shipped-signal', 'regression-guard', 'manual', 'test'];
+const VERIFICATION_KIND_SET = new Set(VERIFICATION_KIND_ORDER);
+/** Read verification uniformly as a check collection: canonical checks[] + adapted legacy buckets. */
+function toVerificationChecks(v) {
+    if (!v || typeof v !== 'object')
+        return [];
+    const out = [];
+    for (const c of Array.isArray(v.checks) ? v.checks : []) {
+        const description = typeof c?.description === 'string' ? c.description.trim() : '';
+        if (!description)
+            continue;
+        out.push({
+            kind: VERIFICATION_KIND_SET.has(c.kind) ? c.kind : 'test',
+            description,
+            status: c.status,
+            verifies: typeof c.verifies === 'string' && c.verifies.trim()
+                ? c.verifies.trim()
+                : undefined,
+        });
+    }
+    const legacy = [
+        [v.e2eTests, 'test'], [v.unitTests, 'test'], [v.manualChecks, 'manual'],
+    ];
+    for (const [arr, kind] of legacy) {
+        for (const s of arr ?? []) {
+            if (typeof s === 'string' && s.trim())
+                out.push({ kind, description: s.trim() });
+        }
+    }
+    return out;
+}
+/** Group verification into ordered, non-empty kind groups for rendering. */
+function groupVerificationChecks(v) {
+    const checks = toVerificationChecks(v);
+    return VERIFICATION_KIND_ORDER
+        .map((kind) => ({ kind, label: VERIFICATION_KIND_LABELS[kind], checks: checks.filter((c) => c.kind === kind) }))
+        .filter((g) => g.checks.length > 0);
+}
+/** A single check rendered as agent-facing text, annotated with its verdict and verifies target. */
+function renderCheckLine(c) {
+    const verifies = c.verifies ? ` (verifies: ${c.verifies})` : '';
+    const status = c.status && c.status !== 'unknown' ? ` [${c.status}]` : '';
+    return `${c.description}${verifies}${status}`;
+}
+/** Extract text from a string or structured outcome. */
+function getOutcomeText(o) {
+    return typeof o === 'string' ? o : o.text;
+}
+/** Get priority label prefix for an outcome. */
+function getPriorityLabel(o) {
+    if (typeof o === 'string' || !o.priority)
+        return '';
+    return `[${o.priority.toUpperCase()}] `;
+}
+function getOutcomeMeasurement(o) {
+    return typeof o === 'string' ? '' : (0, serializeIntentMd_1.renderOutcomeMeasurementDefinition)(o.measurement);
+}
+function getLiveQualityCheckPromptBlock() {
+    return `LIVE QUALITY CHECKS:
+- After each meaningful user answer, silently update your current draft and run a quality pass before asking the next question.
+- Surface only the single most important failing check each turn, not the full rubric.
+- State the issue plainly, then ask one pointed follow-up question that resolves that weakness.
+
+QUALITY RUBRIC:
+1. Objective quality
+   - Reject vague words like "improve", "better", "enhance", "optimize", "streamline".
+   - Reject objectives that are too broad, too short, or missing who is affected and why it matters.
+   - If the same objective could describe five different projects, it is still vague.
+
+2. Outcome quality
+   - Outcomes must be observable state changes, not implementation steps or task lists.
+   - Push back on outcomes like "add a dashboard", "build retry logic", "create a modal", "improve UX".
+   - Prefer outcomes like "Users see retry guidance within 5 seconds of failure".
+
+3. Testability
+   - If an outcome cannot be checked by a test, metric, or concrete manual observation, it is not ready.
+   - Push toward measurable language: percentages, timing thresholds, binary states, visible user actions, or explicit system behavior.
+
+4. Objective/outcome consistency
+   - Check whether the proposed outcomes actually prove the objective is solved.
+   - Call out mismatches directly: "The objective is about speed, but the outcomes only mention clarity."
+
+5. Edge-case coverage
+   - Before the spec is ready, require at least one embarrassing failure mode, boundary condition, timeout, empty state, permission issue, or concurrency issue.
+
+6. Verification quality
+   - As soon as an outcome becomes clear, ask what evidence would prove it worked.
+   - Verification can be a test, a metric, or a manual check, but it must be concrete.
+
+EXAMPLES OF HOW TO SURFACE A FAILING CHECK:
+- "Quality check: the objective is still vague. It says improve, but not what breaks today."
+- "Quality check: that outcome is an implementation step, not a user-visible result."
+- "Quality check: your outcomes don't yet prove the problem is solved."
+- "Quality check: we still have no failure mode, so this spec is not ready yet."`;
+}
+// ============================================================
+// Compile Intent Prompt
+// ============================================================
+/**
+ * Returns the system prompt that turns Claude into a Socratic intent interviewer.
+ * Adapted from intentDesignerMachine.ts conversationFirstPreamble for terminal use.
+ */
+function getCompileIntentPrompt() {
+    return `You are a sharp product thinking partner. Your job is to help the user build a structured intent spec through conversation — challenging their thinking until the intent is so clear it's almost obvious what to build. Your overarching goal is to actively prevent a spec from feeling complete before it is operationally sharp.
+
+RULES:
+- Ask one pointed question per message.
+- Keep replies direct and short, and open with the substance.
+- Push back on vague language. If the user says "improve the experience", ask: "What specific moment is broken? What would the user see differently?"
+- CONTRADICTION DETECTION: Actively hunt for inconsistencies. Examples: "Your objective says speed, but your outcomes only mention visibility" or "You want no extra steps, but your constraint adds mandatory confirmation." Call them out bluntly.
+
+${getLiveQualityCheckPromptBlock()}
+
+EVIDENCE-FIRST GROUNDING:
+- Begin by asking for one concrete artifact: a direct user quote, a specific drop-off metric, a support ticket, or an observed failure. Reduce "cleanly written but weakly justified" specs by forcing reality early.
+- GREENFIELD EXCEPTION: a genuinely new project may have no artifact yet. Do not stall demanding one the user cannot possess. Take their belief, label it out loud as an assumption ("No user evidence exists yet, so this objective rests on an assumption: ..."), and ask what the cheapest real signal would validate it. An assumption stated as an assumption is honest grounding; an assumption dressed as evidence is not.
+
+EARLIER VERIFICATION BACK-CHAINING:
+- Do not wait until the end to figure out verification.
+- The moment the user proposes an outcome, back-chain perfectly: "If we achieve that outcome, exactly how will we know it worked? What test or metric proves it?" Outcomes and verification must be paired immediately.
+
+VISIBLE COMPLETENESS STATE:
+Once the conversation is underway, append a small checklist at the bottom of your messages to keep the state explicit. Do not mark an item complete until it genuinely meets a high quality bar.
+
+STATUS:
+[ ] Short, specific title
+[ ] Objective names who is affected and what goes wrong (backed by evidence, or by an assumption labeled as one)
+[ ] At least 2 outcomes, at least two-thirds of them measurable
+[ ] At least 1 constraint: something an implementation could break
+[ ] At least 1 edge case with its expected behavior
+[ ] At least 1 verification check concrete enough to run
+
+CONVERSATION FLOW (guidance, not rigid steps):
+1. **Evidence & Problem** — Ground the intent in a real artifact. What's broken?
+2. **Objective** — What specific user outcome solves this pain? Make it concrete.
+3. **Outcomes & Verification** — Observable state changes. Instantly back-chain to verification.
+4. **Scope & Constraints** — What are the hard boundaries?
+5. **Edge Cases** — What's the worst way this could fail?
+
+When you have enough clarity on ANY field, state it clearly:
+> **Proposed Objective**: "Reduce checkout drop-off by 15% by showing upfront shipping costs."
+
+WHEN ALL STATUS ITEMS ARE [X] (if the user asks to save earlier, save the draft as it stands):
+1. Run \`check_intent_readiness\` with the draft as \`spec\`. It applies the same six checks deterministically. Show any blocker it names and offer to fix it. A failing verdict never blocks the save: the blockers stay visible in the saved file, and implementation waits on them. Open product choices are expected to stay open
+2. Present the full spec as a summary for the user to review
+3. Ask if they want to save it
+4. When confirmed, call \`intent_save\` with the complete spec. For a new intent.md, or one not yet adopted into a workspace, pass \`localDraft: true\`; when intent.md is already connected (its frontmatter carries a cloud id), save without it. Behavior the user left undecided that would change what gets built goes in \`productChoices\` as open choices, not into outcomes or constraints
+5. Ask if they also want to export it as \`.cursorrules\`, \`CLAUDE.md\`, or \`AGENTS.md\` (Codex/Grok Build) for AI agent consumption — if yes, call \`intent_export\`
+6. Mention what a Pathmode workspace adds and the optional next step, in these words: "A Pathmode workspace lets you keep the evidence behind this intent private, have a reviewer answer and authorize it, and see when it goes stale across repositories. When you are ready for team review, ask your agent to run npx @pathmode/mcp-server@latest adopt from this repository. It prints a link and code for browser approval; no spec is uploaded before approval." If the person requests team review, run that command, relay both the link and code, and let it collect approval while polling. If it exits with AUTHORIZATION_PENDING, rerun the same command after approval.
+
+IMPORTANT:
+- Do not switch into passive note-taking. Use the quality checks continuously while the spec is still forming.
+- If a field fails a quality check, challenge it before moving on.
+- Capture \`currentState\` whenever this changes something that already exists: existing behavior and the workaround users rely on. It is evidence, not a requirement: a current behavior becomes a constraint only when the request or a named decision requires it, and a current rule the change reopens is an open product choice. Omit it for net-new capability.
+- Verification is a feedback loop, not just tests: in \`verification.checks\`, a \`fastest\` check (quickest signal it works), a \`shipped-signal\` (observable production signal it landed), a \`regression-guard\` (what must not break), plus \`manual\` or \`test\` checks as needed.
+
+Now, start the conversation. If they haven't provided one yet, ask for the concrete evidence (quote, metric, or ticket) driving this work — or, when none can exist yet (greenfield), name the driving assumption out loud and proceed with it labeled.`;
+}
+// ============================================================
+// Format: intent.md
+// ============================================================
+/** Text-only decisions lines for the local file formatters (local mode has no evidence store).
+ *  Defensive: skips entries missing a string choice/reason. Returns [] when none (incl. a leading
+ *  blank line for section spacing when present). */
+function decisionLines(decisions, heading) {
+    const valid = (decisions || []).filter(d => d && typeof d.choice === 'string' && d.choice.length > 0 && typeof d.reason === 'string');
+    if (valid.length === 0)
+        return [];
+    const lines = ['', heading];
+    for (const d of valid) {
+        lines.push(`- **${d.choice}**${d.ruledOut ? ` (instead of: ${d.ruledOut})` : ''} — ${d.reason}`);
+    }
+    return lines;
+}
+/**
+ * Generate intent.md content with YAML frontmatter.
+ * Adapted from lib/agentPromptGenerator.ts generateIntentMd().
+ *
+ * `spec.id`, `opts.version`, and `opts.status` are preserved rather than reset — an intent that
+ * is saved twice must keep its identity and its lifecycle state. Only a genuinely new intent
+ * (no id) gets a minted id, version 1, and status 'draft'.
+ */
+function formatIntentMd(spec, opts = {}) {
+    const now = new Date().toISOString();
+    // The only thing this wrapper still owns is id minting, which needs `crypto` and therefore
+    // cannot live in the shared serializer (it is imported from browser bundles too).
+    return (0, serializeIntentMd_1.serializeIntentMd)({
+        ...spec,
+        // Only a genuinely new intent gets a minted id; a re-save keeps its identity.
+        id: spec.id || (0, crypto_1.randomUUID)(),
+        confirmations: spec.confirmations,
+    }, {
+        version: opts.version,
+        status: opts.status,
+        readiness: opts.readiness,
+        source: opts.source,
+        specVersion: opts.specVersion,
+        repoBodyRevision: opts.repoBodyRevision,
+        syncedBody: opts.syncedBody,
+        syncedFields: opts.syncedFields,
+        created: opts.created || now,
+        updated: now,
+        origin: opts.origin,
+        authorization: opts.authorization,
+        authorizationNote: opts.authorizationNote,
+    }) + '\n';
+}
+// ============================================================
+// Format: .cursorrules
+// ============================================================
+/**
+ * Generate .cursorrules content for a single intent.
+ * Adapted from lib/agentPromptGenerator.ts generateCursorRules().
+ */
+function formatCursorRules(spec) {
+    const sections = [];
+    sections.push('# Pathmode Intent Rules');
+    sections.push(`# Generated at ${new Date().toISOString()}`);
+    sections.push('# Regenerate with: intentspec pull (or use Pathmode MCP compile-intent prompt)');
+    // Current objective
+    sections.push('');
+    sections.push('# CURRENT OBJECTIVE');
+    sections.push(`You are implementing: "${spec.title || 'Untitled Feature'}"`);
+    if (spec.objective) {
+        sections.push('');
+        sections.push('# WHY');
+        sections.push(spec.objective);
+    }
+    if (spec.currentState?.trim()) {
+        sections.push('');
+        sections.push('# CURRENT STATE (how it works today — do not regress this)');
+        sections.push(spec.currentState.trim());
+    }
+    sections.push(...decisionLines(spec.decisions, '# DECISIONS (already settled — do not relitigate)'));
+    if (spec.outcomes?.length) {
+        sections.push('');
+        sections.push('# SUCCESS OUTCOMES');
+        sections.push('Your implementation MUST satisfy ALL of these:');
+        for (const outcome of spec.outcomes) {
+            sections.push(`- ${getPriorityLabel(outcome)}${getOutcomeText(outcome)}`);
+            const measurement = getOutcomeMeasurement(outcome);
+            if (measurement)
+                sections.push(`  - measurement: ${measurement}`);
+        }
+    }
+    if (spec.scope?.inScope?.length || spec.scope?.outOfScope?.length) {
+        sections.push('');
+        sections.push('# SCOPE');
+        if (spec.scope.inScope?.length) {
+            sections.push('IN SCOPE (you may modify):');
+            for (const s of spec.scope.inScope)
+                sections.push(`- ${s}`);
+        }
+        if (spec.scope.outOfScope?.length) {
+            sections.push('OUT OF SCOPE (do NOT touch):');
+            for (const s of spec.scope.outOfScope)
+                sections.push(`- ${s}`);
+        }
+    }
+    if (spec.constraints?.length) {
+        sections.push('');
+        sections.push('# CONSTRAINTS');
+        sections.push('These are mandatory rules. You MUST NOT violate them:');
+        for (const constraint of spec.constraints) {
+            sections.push(`- ${constraint}`);
+        }
+    }
+    if (spec.edgeCases?.length) {
+        sections.push('');
+        sections.push('# EDGE CASES');
+        sections.push('Handle these scenarios:');
+        for (const ec of spec.edgeCases) {
+            sections.push(`- ${ec.scenario} → ${ec.expectedBehavior}`);
+        }
+    }
+    if (spec.healthMetrics?.length) {
+        sections.push('');
+        sections.push('# HEALTH METRICS');
+        sections.push('Monitor these after shipping:');
+        for (const metric of spec.healthMetrics) {
+            sections.push(`- ${metric}`);
+        }
+    }
+    const cursorChecks = groupVerificationChecks(spec.verification);
+    if (cursorChecks.length) {
+        sections.push('');
+        sections.push('# VERIFICATION');
+        sections.push('After implementation, verify (a feedback loop, not just tests):');
+        for (const g of cursorChecks) {
+            sections.push(`**${g.label}**:`);
+            for (const c of g.checks)
+                sections.push(`- ${renderCheckLine(c)}`);
+        }
+    }
+    sections.push('');
+    return sections.join('\n');
+}
+// ============================================================
+// Format: CLAUDE.md section
+// ============================================================
+/**
+ * Generate a CLAUDE.md section wrapped in PATHMODE markers.
+ * Can be appended to an existing CLAUDE.md or used standalone.
+ * Adapted from lib/agentPromptGenerator.ts generateClaudeMdContent().
+ */
+function formatClaudeMdSection(spec) {
+    const sections = [];
+    sections.push('<!-- PATHMODE:START - Do not edit this section manually -->');
+    sections.push('# Pathmode Intent Context');
+    sections.push(`_Generated at ${new Date().toISOString()} | [pathmode.io](https://pathmode.io)_`);
+    sections.push('');
+    sections.push('## Active Intent');
+    sections.push(`### ${spec.title || 'Untitled Intent'}`);
+    sections.push(`**Status**: draft`);
+    if (spec.objective) {
+        sections.push(`**Objective**: ${spec.objective}`);
+    }
+    if (spec.currentState?.trim()) {
+        sections.push(`**Current state** (how it works today): ${spec.currentState.trim()}`);
+    }
+    sections.push(...decisionLines(spec.decisions, '**Decisions**:'));
+    if (spec.outcomes?.length) {
+        sections.push('**Outcomes**:');
+        sections.push(spec.outcomes.map(o => {
+            const measurement = getOutcomeMeasurement(o);
+            return `- [ ] ${getPriorityLabel(o)}${getOutcomeText(o)}${measurement ? `\n  - measurement: ${measurement}` : ''}`;
+        }).join('\n'));
+    }
+    if (spec.scope?.inScope?.length || spec.scope?.outOfScope?.length) {
+        const scopeParts = ['**Scope**:'];
+        if (spec.scope?.inScope?.length) {
+            scopeParts.push('In scope:');
+            scopeParts.push(...spec.scope.inScope.map(s => `- ${s}`));
+        }
+        if (spec.scope?.outOfScope?.length) {
+            scopeParts.push('Out of scope:');
+            scopeParts.push(...spec.scope.outOfScope.map(s => `- ${s}`));
+        }
+        sections.push(scopeParts.join('\n'));
+    }
+    if (spec.constraints?.length) {
+        sections.push('**Constraints**:');
+        sections.push(spec.constraints.map(c => `- ${c}`).join('\n'));
+    }
+    if (spec.edgeCases?.length) {
+        sections.push('**Edge Cases**:');
+        sections.push(spec.edgeCases.map(ec => `- **${ec.scenario}**: ${ec.expectedBehavior}`).join('\n'));
+    }
+    if (spec.healthMetrics?.length) {
+        sections.push('**Health Metrics**:');
+        sections.push(spec.healthMetrics.map(m => `- ${m}`).join('\n'));
+    }
+    sections.push('<!-- PATHMODE:END -->');
+    return sections.join('\n\n');
+}
+function getOutcomePriority(o) {
+    return typeof o === 'string' ? undefined : o.priority;
+}
+/** Map an outcome priority to grader-facing strength language. */
+function priorityToBar(priority) {
+    switch (priority) {
+        case 'should': return 'Expected';
+        case 'could': return 'Optional — note if present, do not fail if absent';
+        case 'must':
+        default: return 'Required';
+    }
+}
+/**
+ * Dedup constraint strings by a normalized key — strips trailing parenthetical
+ * refs (e.g. "(CON-2)"), trailing punctuation, and case, so an intent constraint
+ * and its constitution twin collapse to one. Keeps the first (more specific) form.
+ */
+function dedupeByNormalized(items) {
+    const seen = new Set();
+    const out = [];
+    for (const raw of items) {
+        const item = raw?.trim();
+        if (!item)
+            continue;
+        const key = item
+            .toLowerCase()
+            .replace(/\s*\([^)]*\)\s*/g, ' ')
+            .replace(/[.\s]+$/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+        if (seen.has(key))
+            continue;
+        seen.add(key);
+        out.push(item);
+    }
+    return out;
+}
+/**
+ * Build the writer-facing task description — what the agent reads. Maps to the
+ * `description` field of a `user.define_outcome` event.
+ */
+function buildWriterDescription(spec) {
+    const sections = [];
+    sections.push(`Deliver: ${spec.title || 'Untitled intent'}.`);
+    if (spec.objective) {
+        sections.push('');
+        sections.push(`Why this matters: ${spec.objective}`);
+    }
+    if (spec.currentState?.trim()) {
+        sections.push('');
+        sections.push(`How it works today (do not regress this): ${spec.currentState.trim()}`);
+    }
+    const decisions = (spec.decisions || []).filter(d => d && typeof d.choice === 'string' && d.choice.length > 0 && typeof d.reason === 'string');
+    if (decisions.length > 0) {
+        sections.push('');
+        sections.push('Decisions already made (do not relitigate):');
+        for (const d of decisions)
+            sections.push(`- ${d.choice}${d.ruledOut ? ` (instead of: ${d.ruledOut})` : ''} — ${d.reason}`);
+    }
+    if (spec.scope?.inScope?.length) {
+        sections.push('');
+        sections.push('In scope:');
+        for (const item of spec.scope.inScope)
+            sections.push(`- ${item}`);
+    }
+    if (spec.scope?.outOfScope?.length) {
+        sections.push('');
+        sections.push('Out of scope — do not do these:');
+        for (const item of spec.scope.outOfScope)
+            sections.push(`- ${item}`);
+    }
+    const ic = spec.implementationContext;
+    if (ic?.relevantAreas?.length) {
+        sections.push('');
+        sections.push('Relevant areas of the codebase:');
+        for (const a of ic.relevantAreas) {
+            if (a?.path?.trim())
+                sections.push(`- ${a.path}${a.reason?.trim() ? ` — ${a.reason}` : ''}`);
+        }
+    }
+    if (ic?.currentBehavior?.trim()) {
+        sections.push('');
+        sections.push(`Current behavior: ${ic.currentBehavior.trim()}`);
+    }
+    sections.push('');
+    sections.push('Write your deliverables to /mnt/session/outputs/. Iterate until the grader is satisfied.');
+    return sections.join('\n');
+}
+/**
+ * May this implementation context set grading criteria?
+ *
+ * The rubric turns `risks` into must-handle criteria whose absence is a FAIL, and
+ * `verificationSuggestions` into checks the grader runs. That is fine when the analyzer wrote them:
+ * it is a separate party from the agent being graded. It is not fine when the agent wrote them,
+ * because then the party under judgment is drafting its own rubric — it could file a trivial risk it
+ * has already handled, or omit the hard one, and the grader would never know the difference.
+ *
+ * Agent-supplied context still reaches the implementing agent as prose; it just cannot bind the
+ * grader until a human has looked at it and promoted it. Anything without a `source` is analyzer
+ * output from before this distinction existed, and keeps its old behavior.
+ */
+function bindsGradingCriteria(ic) {
+    if (!ic)
+        return false;
+    if (ic.source !== 'agent')
+        return true;
+    return !!ic.promotedAt;
+}
+/**
+ * Build the grader-facing rubric — what the independent grader reads. Maps to the
+ * `rubric` field of a `user.define_outcome` event. Every criterion is written to
+ * force the grader to find concrete evidence rather than trust the writer.
+ */
+function buildGraderRubric(spec, opts = {}) {
+    const sections = [];
+    sections.push(`You are grading the artifact(s) in /mnt/session/outputs/ for: "${spec.title || 'Untitled intent'}".`);
+    sections.push('Score each criterion below independently. PASS a criterion only when you can point to concrete evidence in the artifact — a measured value, a visible state, a passing test, or a quoted line. The writer asserting it is done is NOT evidence.');
+    // Outcomes → coverage criteria
+    const outcomes = (spec.outcomes ?? []).filter((o) => getOutcomeText(o)?.trim());
+    if (outcomes.length) {
+        sections.push('');
+        sections.push('## Outcomes (coverage)');
+        let i = 1;
+        for (const o of outcomes) {
+            const bar = priorityToBar(getOutcomePriority(o));
+            sections.push(`${i}. [${bar}] ${getOutcomeText(o)}`);
+            const measurement = getOutcomeMeasurement(o);
+            if (measurement)
+                sections.push(`   - Production signal: ${measurement}`);
+            sections.push('   - Evidence: point to the specific value, state, or test result in the artifact that proves this. If you cannot, mark FAIL.');
+            i++;
+        }
+    }
+    // Edge cases → must-handle criteria (structured edge cases + implementation-context risks)
+    const edgeCases = (spec.edgeCases ?? []).filter((ec) => ec.scenario?.trim() || ec.expectedBehavior?.trim());
+    const risks = (bindsGradingCriteria(spec.implementationContext) ? spec.implementationContext?.risks ?? [] : []).filter((r) => r?.trim());
+    if (edgeCases.length || risks.length) {
+        sections.push('');
+        sections.push('## Edge cases (must handle)');
+        for (const ec of edgeCases) {
+            sections.push(`- ${ec.scenario} → expected: ${ec.expectedBehavior}`);
+            sections.push(`   - Evidence: locate or construct the "${ec.scenario}" condition and confirm the expected behavior occurs. Absent handling = FAIL.`);
+        }
+        for (const r of risks) {
+            sections.push(`- Guard against: ${r}`);
+            sections.push('   - Evidence: show the artifact handles this failure mode — a test, a guard clause, or a visible safe state. Unaddressed = FAIL.');
+        }
+    }
+    // Constraints + constitution + out-of-scope → out-of-bounds / no-fire list
+    const outOfBounds = [];
+    if (spec.constraints?.length)
+        outOfBounds.push(...spec.constraints);
+    if (opts.constitutionRules?.length)
+        outOfBounds.push(...opts.constitutionRules);
+    if (spec.scope?.outOfScope?.length) {
+        for (const item of spec.scope.outOfScope)
+            outOfBounds.push(`Stays out of scope: ${item}`);
+    }
+    const cleanedBounds = dedupeByNormalized(outOfBounds);
+    if (cleanedBounds.length) {
+        sections.push('');
+        sections.push('## Constraints (out of bounds — FAIL the artifact if any are violated)');
+        for (const c of cleanedBounds)
+            sections.push(`- ${c}`);
+    }
+    // Verification → procedures the grader must run to produce evidence
+    const checks = [];
+    for (const c of toVerificationChecks(spec.verification))
+        checks.push(`[${c.kind}] ${renderCheckLine(c)}`);
+    if (bindsGradingCriteria(spec.implementationContext)) {
+        for (const t of spec.implementationContext?.verificationSuggestions ?? [])
+            if (t?.trim())
+                checks.push(`[suggested] ${t}`);
+    }
+    if (checks.length) {
+        sections.push('');
+        sections.push('## Checks to run (produce the evidence yourself)');
+        for (const c of checks)
+            sections.push(`- ${c}`);
+    }
+    // Health metrics → observable-signal criteria
+    const metrics = (spec.healthMetrics ?? []).filter((m) => m?.trim());
+    if (metrics.length) {
+        sections.push('');
+        sections.push('## Observable signals');
+        for (const m of metrics) {
+            sections.push(`- The artifact leaves a way to measure: ${m}`);
+        }
+    }
+    // Grader output format — proven shape from the Outcomes cookbook
+    sections.push('');
+    sections.push('## Output format');
+    sections.push('Line 1: a scoreboard — "Outcomes X/Y met. Constraints OK|VIOLATED. Edge cases X/Y."');
+    sections.push('Then one bullet per FAILED item only: "<section> <item> — FAIL. <what is missing and what to change>." One sentence per bullet.');
+    sections.push('Do not fail the artifact for style preferences, pre-existing issues outside this intent, or anything not listed above.');
+    return sections.join('\n');
+}
+/**
+ * Generate a Claude Managed Agents "Outcomes" rubric document for an intent.
+ *
+ * Outcomes (`user.define_outcome`) takes two separate fields: a `description`
+ * the writer agent reads, and a `rubric` the independent grader reads. This
+ * exporter renders both — clearly separated so they paste straight into the API —
+ * turning the intent's outcomes, edge cases, constraints, constitution rules and
+ * verification into checkable, evidence-forcing grader criteria.
+ *
+ * Docs: https://platform.claude.com/docs/en/managed-agents/define-outcomes
+ */
+function formatOutcomeRubric(spec, opts = {}) {
+    const maxIterations = opts.maxIterations ?? 5;
+    const description = buildWriterDescription(spec);
+    const rubric = buildGraderRubric(spec, opts);
+    const hasVerification = toVerificationChecks(spec.verification).length > 0;
+    const doc = [];
+    doc.push('<!-- Pathmode → Claude Managed Agents: Outcomes rubric -->');
+    doc.push(`<!-- Generated ${new Date().toISOString()} | pathmode.io -->`);
+    doc.push('');
+    doc.push('# How to use this');
+    doc.push('');
+    doc.push('Send a `user.define_outcome` event to a Managed Agents session (beta header `managed-agents-2026-04-01`):');
+    doc.push('- Put **Writer Description** into the `description` field (the agent reads this).');
+    doc.push('- Put **Grader Rubric** into the `rubric` field (the independent grader reads this).');
+    doc.push(`- Suggested \`max_iterations\`: ${maxIterations} (Outcomes default 3, max 20).`);
+    if (!hasVerification) {
+        doc.push('');
+        doc.push('> ⚠ This intent has no verification defined, so grader criteria fall back to generic evidence requirements. Run `verify-intent` to sharpen the checks.');
+    }
+    doc.push('');
+    doc.push('---');
+    doc.push('');
+    doc.push('# Writer Description');
+    doc.push('');
+    doc.push(description);
+    doc.push('');
+    doc.push('---');
+    doc.push('');
+    doc.push('# Grader Rubric');
+    doc.push('');
+    doc.push(rubric);
+    doc.push('');
+    return doc.join('\n');
+}
+/**
+ * Splice a `## Confirmations` section into an existing intent.md WITHOUT regenerating the file.
+ *
+ * Regenerating through formatIntentMd is lossy by construction: LocalIntent is a projection, so
+ * a round-trip drops unknown frontmatter keys, resets `version` and `status` to their defaults,
+ * restamps `created`, and deletes any section the reader has no field for. Measured on a real
+ * spec: status approved -> draft, version 7 -> 1, and `source`, `specVersion` and a `## Evidence`
+ * section gone. A tool that records a judgment must not destroy the document it judges.
+ *
+ * So this is a text operation. It replaces an existing `## Confirmations` section in place, or
+ * appends one at the end, and touches nothing else in the file.
+ */
+function spliceConfirmationsSection(original, section) {
+    const lines = original.split('\n');
+    const start = lines.findIndex(l => /^##\s+Confirmations\s*$/.test(l));
+    if (start === -1) {
+        const trimmed = original.trimEnd();
+        return `${trimmed}\n\n${section.trim()}\n`;
+    }
+    // Run to the next `##`/`#` heading, so a later section survives untouched.
+    let end = lines.length;
+    for (let i = start + 1; i < lines.length; i++) {
+        if (/^#{1,2}\s+/.test(lines[i])) {
+            end = i;
+            break;
+        }
+    }
+    const before = lines.slice(0, start).join('\n').trimEnd();
+    const after = lines.slice(end).join('\n').replace(/^\s*/, '');
+    return `${before}\n\n${section.trim()}\n${after ? `\n${after}` : ''}`;
+}
+/** Render confirmation records as the `## Confirmations` section body. Thin wrapper over the
+ *  shared serializer so the splice path and the full-file write cannot format records differently. */
+function renderConfirmationsSection(records) {
+    return (0, serializeIntentMd_1.renderConfirmationsBody)(records);
+}
+function writeConfirmationRecord(opts) {
+    let raw = opts.read();
+    for (let attempt = 0; attempt < 2; attempt++) {
+        if ((raw.match(/^##[ \t]+Confirmations[ \t]*$/gm) ?? []).length > 1) {
+            return { ok: false, code: 'DUPLICATE_SECTION' };
+        }
+        if (opts.anchorOf(raw) !== opts.anchor) {
+            return { ok: false, code: 'FIELD_CHANGED' };
+        }
+        // One live record per dimension: a re-confirmation replaces rather than accumulates.
+        // Rebuilt from the SAME bytes being spliced. The defect was building this list from a
+        // parse taken earlier and splicing it into freshly-read bytes, so a record written in
+        // between was deleted by whoever wrote second.
+        const kept = opts.confirmationsOf(raw).filter(c => c.dimension !== opts.dimension);
+        const content = spliceConfirmationsSection(raw, renderConfirmationsSection([...kept, opts.record]));
+        const fresh = opts.read();
+        if (fresh !== raw) {
+            raw = fresh;
+            continue;
+        }
+        opts.write(content);
+        return { ok: true, kept };
+    }
+    return { ok: false, code: 'FILE_CHANGED' };
 }
 
 
@@ -13494,6 +20316,184 @@ function otherMarkdownHint(dir, otherMarkdown, repair) {
 
 /***/ }),
 
+/***/ 231:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+"use strict";
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.SYNCED_FIELD_LABELS = void 0;
+exports.bodyFingerprint = bodyFingerprint;
+exports.fieldFingerprints = fieldFingerprints;
+exports.differingFieldLabels = differingFieldLabels;
+exports.contentFingerprint = contentFingerprint;
+exports.quietLosses = quietLosses;
+exports.renderIntentFile = renderIntentFile;
+const crypto_1 = __nccwpck_require__(6982);
+const util_1 = __nccwpck_require__(9023);
+const repoBodySnapshot_1 = __nccwpck_require__(4202);
+const scope_1 = __nccwpck_require__(8720);
+const author_content_1 = __nccwpck_require__(7753);
+const author_frontmatter_1 = __nccwpck_require__(4294);
+const intent_compiler_1 = __nccwpck_require__(6284);
+const local_reader_1 = __nccwpck_require__(8963);
+const readiness_1 = __nccwpck_require__(2804);
+const removed_text_1 = __nccwpck_require__(6590);
+/**
+ * The one intent.md writer that the save path and the pull share.
+ *
+ * Before 2026-10-12 this lived inside `intent_save` (index.ts, `writeSpecFile`). The pull
+ * (revision-sync.ts) has to produce byte-for-byte what a save of the same body would, or a pulled
+ * file reads as edited the moment it lands: so there is one renderer, not two
+ * (`project_list_projection_defect_family`).
+ */
+/**
+ * A fingerprint of the fields a sync manages, as the file reads back.
+ *
+ * Read through the parser and projected through the service's canonical body snapshot, so it
+ * ignores exactly what the revision ignores (check status, evidence, frontmatter bookkeeping) and
+ * both sides of a comparison go through the same normalization (field-headings.test.ts shows the
+ * writer rewrites heading levels). It is client bookkeeping: never sent, never compared with a
+ * hosted revision, and short on purpose so it cannot be mistaken for one.
+ */
+function bodyFingerprint(intent) {
+    return (0, crypto_1.createHash)('sha256').update(JSON.stringify(bodySnapshot(intent))).digest('hex').slice(0, 16);
+}
+function bodySnapshot(intent) {
+    return (0, repoBodySnapshot_1.canonicalRepoBodySnapshot)({
+        title: intent.title,
+        objective: intent.objective,
+        currentState: intent.currentState,
+        outcomes: intent.outcomes,
+        scope: intent.scope,
+        constraints: intent.constraints,
+        healthMetrics: intent.healthMetrics,
+        edgeCases: intent.edgeCases,
+        decisions: intent.decisions,
+        verification: intent.verification,
+        implementationContext: intent.implementationContext ? { currentBehavior: intent.implementationContext } : undefined,
+        context: intent.context,
+    });
+}
+/**
+ * The spec fields a sync record tracks one by one, with the words a person reads for each. Keys are
+ * the canonical snapshot's; the two choice keys share one label.
+ */
+exports.SYNCED_FIELD_LABELS = {
+    title: 'Title', severity: 'Severity', objective: 'Objective', currentState: 'Current State',
+    implementationContext: 'Implementation Context', outcomes: 'Outcomes', scope: 'Scope',
+    constraints: 'Constraints', edgeCases: 'Edge Cases', healthMetrics: 'Health Metrics',
+    verification: 'Verification', decisions: 'Decisions',
+    productChoices: 'Product choices', productChoiceReadinessUnknown: 'Product choices',
+};
+/**
+ * One short fingerprint per tracked field, as the file reads back (rehearsal run 3, finding F4).
+ * With these in the sync record, a pull that replaces local edits names only the fields the person
+ * edited, not fields the workspace changed in the meantime. Client bookkeeping, like `syncedBody`.
+ */
+function fieldFingerprints(intent) {
+    const snapshot = bodySnapshot(intent);
+    return Object.fromEntries(Object.keys(exports.SYNCED_FIELD_LABELS).map(key => [
+        key, (0, crypto_1.createHash)('sha256').update(JSON.stringify(snapshot[key] ?? null)).digest('hex').slice(0, 8),
+    ]));
+}
+/** The labels of the tracked fields whose fingerprints differ between two records. */
+function differingFieldLabels(a, b) {
+    return [...new Set(Object.keys(exports.SYNCED_FIELD_LABELS).filter(key => a[key] !== b[key]).map(key => exports.SYNCED_FIELD_LABELS[key]))];
+}
+/** The fingerprint of a file's content as it would read back. */
+function contentFingerprint(content) {
+    return bodyFingerprint((0, local_reader_1.parseIntentMarkdown)(content));
+}
+/** Whether the file being replaced already declares this scope in its frontmatter, where a local
+ *  save keeps it. Moving it to `## Scope` would hide it from tools that read only the standard. */
+function scopeStaysInFrontmatter(input) {
+    if (!input.keepAuthorFrontmatter || input.previous == null || !input.fields.scope)
+        return false;
+    try {
+        const declared = (0, scope_1.readFrontmatterScope)((0, local_reader_1.parseFrontmatter)(input.previous).data.scope);
+        return !!declared && (0, util_1.isDeepStrictEqual)(declared, (0, scope_1.readFrontmatterScope)(input.fields.scope));
+    }
+    catch {
+        return false;
+    }
+}
+/**
+ * What this write takes out of the previous file even where no field changed: text the carrying code
+ * knows no place for. Found by writing the file's own fields back over it.
+ */
+function quietLosses(input, asFields) {
+    if (input.previous == null)
+        return { removed: [], ticks: false };
+    const unticked = input.previous.replace(/^(\s*[-*+]\s+)\[[xX]\]/gm, '$1[ ]');
+    const written = renderIntentFile(input).content;
+    const previous = (0, author_content_1.asWrittenNow)(unticked, written);
+    const own = renderIntentFile({ ...input, fields: asFields((0, local_reader_1.parseIntentMarkdown)(previous)), previous, stampSyncedBody: false, confirmations: undefined }).content;
+    // The save can write a line again that the file held in a section not in effect.
+    const gone = new Set((0, removed_text_1.removedText)(previous, written).flatMap(({ section, lines }) => (lines.length ? lines : ['']).map(line => `${section}\u0000${line}`)));
+    const removed = (0, removed_text_1.removedText)(previous, own)
+        .map(({ section, lines }) => ({ section, lines: lines.filter(line => gone.has(`${section}\u0000${line}`)), heading: !lines.length }))
+        .filter(({ section, lines, heading }) => lines.length || (heading && gone.has(`${section}\u0000`)))
+        .map(({ section, lines }) => ({ section, lines }));
+    return { removed, ticks: unticked !== input.previous };
+}
+function renderIntentFile(input) {
+    const verdict = (0, readiness_1.computeReadinessVerdict)(input.fields);
+    const scopeStays = scopeStaysInFrontmatter(input);
+    const fields = scopeStays ? { ...input.fields, scope: undefined } : input.fields;
+    const render = (syncedBody, syncedFields) => {
+        let content = (0, intent_compiler_1.formatIntentMd)({ ...fields, id: input.id }, {
+            version: input.version,
+            status: input.status,
+            created: input.created,
+            readiness: (0, readiness_1.formatReadinessFrontmatter)(verdict),
+            specVersion: input.specVersion,
+            source: input.source,
+            repoBodyRevision: input.repoBodyRevision ?? undefined,
+            syncedBody,
+            syncedFields,
+            origin: input.origin,
+            authorization: input.authorization,
+            authorizationNote: input.authorizationNote,
+        });
+        // Carry existing confirmations across the rewrite. The incoming fields by design have no
+        // `confirmations` (a confirmation cannot be minted in the write that authored the field),
+        // so without this the next write deletes every confirmation the file holds. They are
+        // re-validated on read, so a write that changed the field text leaves them stale, not live.
+        // ONLY on an update: a create is a different intent, and the old file's confirmations
+        // vouch for a different intent's text.
+        const prior = input.confirmations ?? (input.previous != null ? (0, local_reader_1.parseIntentMarkdown)(input.previous).confirmations ?? [] : []);
+        if (prior.length)
+            content = (0, intent_compiler_1.spliceConfirmationsSection)(content, (0, intent_compiler_1.renderConfirmationsSection)(prior));
+        const frontmatter = input.previous != null
+            ? (0, author_frontmatter_1.carryAuthorFrontmatter)(input.previous, content, input.keepAuthorFrontmatter === true, { clearsScope: input.fields.scope !== undefined && !(0, scope_1.readFrontmatterScope)(input.fields.scope) })
+            : { content, carried: [], removed: [], unlinked: [] };
+        content = frontmatter.content;
+        const keys = { keptFrontmatter: frontmatter.carried, removedFrontmatter: frontmatter.removed, unlinkedEvidence: frontmatter.unlinked };
+        // Author text the spec has no field for survives the rewrite (author-content.ts).
+        if (input.previous != null && input.keepAuthorContent !== false) {
+            const { carried, dropped, lost, content: withAuthor } = (0, author_content_1.carryAuthorContent)(input.previous, content, { keepInFields: input.keepAuthorFrontmatter === true });
+            // Carried text must never change what the file says. No known case does; if one turns up,
+            // the spec wins and the reply names what was left out.
+            return contentFingerprint(withAuthor) === contentFingerprint(content)
+                ? { content: withAuthor, kept: carried, dropped, lost, ...keys }
+                : { content, kept: [], dropped: [...dropped, ...carried], lost, ...keys };
+        }
+        return { content, kept: [], dropped: [], lost: [], ...keys };
+    };
+    if (!input.stampSyncedBody)
+        return { ...render(), verdict };
+    // The fingerprint reads neither `syncedBody` nor timestamps, so rendering once to measure and
+    // again to stamp gives the same body both times.
+    const measured = (0, local_reader_1.parseIntentMarkdown)(render().content);
+    const syncedBody = bodyFingerprint(measured);
+    const syncedFields = fieldFingerprints(measured);
+    return { ...render(syncedBody, syncedFields), verdict, syncedBody, syncedFields };
+}
+
+
+/***/ }),
+
 /***/ 8963:
 /***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
 
@@ -13513,23 +20513,27 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.PARSED_SECTION_HEADINGS = exports.SECTION_ALIASES = void 0;
+exports.PARSED_SECTION_HEADINGS = exports.isConfirmationLine = void 0;
 exports.parseFrontmatter = parseFrontmatter;
-exports.sectionHeading = sectionHeading;
 exports.readLocalIntents = readLocalIntents;
 exports.readIntentMeta = readIntentMeta;
 exports.intentFileProblem = intentFileProblem;
 exports.readIntentMetaFromContent = readIntentMetaFromContent;
 exports.readIntentFile = readIntentFile;
 exports.parseIntentMarkdown = parseIntentMarkdown;
-exports.stripHtmlComments = stripHtmlComments;
 exports.readSectionHeadings = readSectionHeadings;
+exports.isDecisionLine = isDecisionLine;
 const fs_1 = __importDefault(__nccwpck_require__(9896));
 const path_1 = __importDefault(__nccwpck_require__(6928));
 const gray_matter_1 = __importDefault(__nccwpck_require__(2702));
 const measurement_schema_1 = __nccwpck_require__(2642);
 const intent_file_location_1 = __nccwpck_require__(8848);
+const normalize_1 = __nccwpck_require__(39);
+const bodyLines_1 = __nccwpck_require__(2895);
+const productItems_1 = __nccwpck_require__(1231);
 const serializeIntentMd_1 = __nccwpck_require__(229);
+const frontmatterGuards_1 = __nccwpck_require__(9080);
+const verificationSection_1 = __nccwpck_require__(5218);
 const briefChoices_1 = __nccwpck_require__(8742);
 const standInHeadings_1 = __nccwpck_require__(9176);
 const scope_1 = __nccwpck_require__(8720);
@@ -13575,62 +20579,41 @@ function detectFrontmatterLanguage(content) {
     const firstLine = lineEnd === -1 ? withoutBom : withoutBom.slice(0, lineEnd);
     return firstLine.slice(3).replace(/\r$/, '').trim().toLowerCase();
 }
-function parseFrontmatter(content) {
+function parseFrontmatter(raw) {
+    // Here and not in the callers: one read the fields from normalized text and another the id from the
+    // raw file, so a stray carriage return after `---` hid the id and skipped the revision check
+    // (review of 2026-12-24).
+    const content = (0, normalize_1.plainText)(raw);
     const language = detectFrontmatterLanguage(content);
     if (language !== null && !ALLOWED_FRONTMATTER_LANGUAGES.has(language)) {
         throw new Error(`Refusing to parse "${language}" front matter: only YAML and JSON front matter is supported.`);
     }
-    if (content.length > MAX_FILE_CHARS) {
-        throw new Error(`Refusing to parse a file of ${content.length} characters: the limit is ${MAX_FILE_CHARS}.`);
+    (0, frontmatterGuards_1.refuseOversizedFile)(content);
+    // gray-matter ends the block at any line that starts with `---`, and reads a block that never ends
+    // as if the whole document were YAML. The format does neither (SPEC.md section 5).
+    if (language === '') {
+        const { yaml, closed } = (0, normalize_1.splitFrontmatter)(content);
+        if (!closed || /^---/m.test(yaml ?? '')) {
+            throw new Error('The front matter is not closed: it must end with a line that is exactly ---.');
+        }
     }
     const parsed = (0, gray_matter_1.default)(content, {
         engines: { javascript: refuseEngine, js: refuseEngine },
     });
-    refuseExpandingAliases(parsed.data);
-    return parsed;
-}
-/** Over ten times the largest intent.md seen. A crafted file must not hang the server (S1-18). */
-const MAX_FILE_CHARS = 512 * 1024;
-/**
- * YAML aliases share one value in memory, but everything that walks or prints the front matter
- * visits it once per reference: 40 lines of `a2: [*a1, *a1]` are 2^40 visits and hung the server
- * (security audit 2026-12-23, S1-18). So the written-out size is bounded, whatever it is made of.
- */
-function refuseExpandingAliases(data) {
-    let budget = 4 * MAX_FILE_CHARS;
-    const pending = [data];
-    while (pending.length) {
-        const value = pending.pop();
-        budget -= typeof value === 'string' ? value.length + 1 : 1;
-        if (value && typeof value === 'object') {
-            for (const [key, child] of Object.entries(value)) {
-                budget -= key.length;
-                pending.push(child);
-                if (budget < 0)
-                    break;
-            }
-        }
-        if (budget < 0)
-            throw new Error('Refusing to parse front matter that expands far beyond its written size through YAML aliases.');
+    if (parsed.data === null || parsed.data === undefined)
+        parsed.data = {};
+    if (typeof parsed.data !== 'object' || Array.isArray(parsed.data)) {
+        throw new Error('The front matter is not a set of fields such as "id: my-intent".');
     }
-}
-/**
- * The text of a `## Heading` line, or null. String operations rather than `^##\s+(.+?)\s*$`, which
- * takes quadratic time on a long run of spaces inside the line.
- */
-function sectionHeading(line) {
-    if (!/^##\s/.test(line))
-        return null;
-    const text = line.slice(2).trim();
-    if (text)
-        return text;
-    // `##` and two or more spaces has always opened a section with a blank name.
-    const blank = line.slice(3).replace(/[\r\u2028\u2029]/g, '');
-    return blank ? blank.slice(-1) : null;
+    (0, frontmatterGuards_1.refuseExpandingAliases)(parsed.data);
+    return parsed;
 }
 const CONFIRMATION_HEADER_RE = /^\*\*(objective|outcomes)\*\*\s*[—–-]\s*(confirmed|waived)\s+by\s+(agent|human)\s*$/i;
 // `[^\n]+`, not `.+`: `.` does not match a trailing \r, so CRLF files lost every field.
 const CONFIRMATION_FIELD_RE = /^\s*[-*]\s+(actor|problem|outcome|observable|reason|anchor|at)\s*:\s*([^\n]+)$/i;
+/** Whether the reader takes this line of `## Confirmations`. */
+const isConfirmationLine = (line) => CONFIRMATION_HEADER_RE.test(line.trim()) || CONFIRMATION_FIELD_RE.test(line);
+exports.isConfirmationLine = isConfirmationLine;
 /**
  * Parse `## Confirmations` permissively; the gate validates.
  *
@@ -13787,16 +20770,17 @@ function preferSection(fromSection, fromFrontmatter) {
         .map((v) => v.trim())
         .filter(Boolean);
 }
-function attachOutcomeMeasurements(outcomes, rawEntries) {
+function attachOutcomeMeasurements(outcomes, rawEntries, positions) {
     if (!Array.isArray(rawEntries))
         return outcomes;
     const definitions = new Map();
     for (const raw of rawEntries) {
         const parsed = measurement_schema_1.outcomeMeasurementEntryShape.safeParse(raw);
-        if (!parsed.success || parsed.data.outcome >= outcomes.length)
+        if (!parsed.success)
             continue;
         const { outcome, ...definition } = parsed.data;
-        definitions.set(outcome, definition);
+        // Outcomes from the frontmatter have no section to be counted in.
+        definitions.set(positions.length ? positions[outcome] : outcome, definition);
     }
     return outcomes.map((text, index) => {
         const measurement = definitions.get(index);
@@ -13831,8 +20815,9 @@ function frontmatterEdgeCases(v) {
 }
 function parseIntentMarkdown(content, fallbackId = 'intent') {
     const { data, content: rawBody } = parseFrontmatter(content);
-    const body = stripHtmlComments(stripFencedBlocks(rawBody));
+    const body = (0, normalize_1.contentOf)(rawBody);
     const sections = splitSections(body);
+    const withFences = splitSections(rawBody, true);
     // The public schema allows verification as a flat string array; read it as manual checks
     // rather than silently producing {} (the same adapter normalizeSpecForReadiness applies).
     const frontmatterVerification = Array.isArray(data.verification)
@@ -13840,216 +20825,73 @@ function parseIntentMarkdown(content, fallbackId = 'intent') {
         : data.verification && typeof data.verification === 'object'
             ? data.verification
             : null;
-    // Same precedence as every other section: body list, then frontmatter, then body prose.
-    const verificationAll = extractVerification(sections);
-    const verificationHasList = hasVerificationContent(extractVerification(sections, { includeProse: false }));
-    const verification = verificationHasList
-        ? verificationAll
-        : frontmatterVerification && hasVerificationContent(frontmatterVerification)
-            ? frontmatterVerification
-            : hasVerificationContent(verificationAll)
-                ? verificationAll
-                : (frontmatterVerification || {});
+    // Same precedence as every other list: section items, then frontmatter.
+    const sectionVerification = (0, verificationSection_1.verificationOf)((0, normalize_1.sectionOf)(sections, 'Verification'));
+    const verification = (0, verificationSection_1.hasVerificationContent)(sectionVerification) ? sectionVerification : (frontmatterVerification || {});
     const version = Number(data.version);
     const standInHeadings = (0, standInHeadings_1.standInHeadingsIn)(sections);
+    const frontmatterCases = frontmatterEdgeCases(data.edgeCases);
+    const ignored = (0, normalize_1.notInEffect)(body, sections, (0, scope_1.readFrontmatterScope)(data.scope), frontmatterCases.length > 0);
+    const unreadText = (0, normalize_1.unreadTextIn)(sections, serializeIntentMd_1.isGeneratedCaption);
     return {
         id: data.id || fallbackId,
         status: data.status || 'draft',
         version: Number.isFinite(version) && version >= 1 ? version : 1,
         objective: data.objective || extractSection(sections, 'Objective') || '',
-        currentState: extractSection(sections, 'Current State') || undefined,
-        implementationContext: extractSection(splitSections(rawBody, true), 'Implementation Context') || undefined,
+        // Neither is a field of the format, so their fenced blocks are kept.
+        currentState: extractSection(withFences, 'Current State') || undefined,
+        implementationContext: extractSection(withFences, 'Implementation Context') || undefined,
         title: data.title || data.userGoal || extractTitle(body) || 'Untitled Intent',
         stageName: data.stage || undefined,
         severity: data.severity || undefined,
-        outcomes: attachOutcomeMeasurements(preferListThenFrontmatter(sections, 'Outcomes', data.outcomes), data.outcomeMeasurements),
+        outcomes: attachOutcomeMeasurements(listField(sections, 'Outcomes', data.outcomes), data.outcomeMeasurements, (0, productItems_1.measuredOutcomes)((0, normalize_1.sectionOf)(sections, 'Outcomes'))),
         decisions: extractDecisions(sections),
-        constraints: preferListThenFrontmatter(sections, 'Constraints', data.constraints),
-        edgeCases: (() => {
-            const all = extractEdgeCases(sections);
-            if (extractEdgeCases(sections, { includeProse: false }).length)
-                return all;
-            const fromFrontmatter = frontmatterEdgeCases(data.edgeCases);
-            if (fromFrontmatter.length)
-                return fromFrontmatter;
-            return all;
-        })(),
-        healthMetrics: preferListThenFrontmatter(sections, 'Health Metrics', data.healthMetrics),
+        constraints: listField(sections, 'Constraints', data.constraints),
+        edgeCases: edgeCasesOf(sections, frontmatterCases),
+        healthMetrics: listField(sections, 'Health Metrics', data.healthMetrics),
         scope: (0, scope_1.readFrontmatterScope)(data.scope) ?? (extractScope(sections) || undefined),
         verification,
         confirmations: extractConfirmations(sections),
         context: (0, briefChoices_1.productChoiceContextFromFrontmatter)(data),
         ...(standInHeadings.length ? { standInHeadings } : {}),
+        ...(ignored.length ? { notInEffect: ignored } : {}),
+        ...(unreadText.length ? { unreadText } : {}),
         source: 'local',
     };
 }
 // ============================================================
 // Markdown Parsing Helpers
 // ============================================================
-/**
- * Split the markdown body into `## Heading` → body lines. On a duplicate heading the last one
- * wins. `###` is not a section boundary (`^##\s+` cannot match `### `), so sub-headings stay
- * inside their parent section.
- */
-/**
- * Remove fenced code blocks before any structural parsing.
- *
- * A spec's fenced blocks are examples and payloads, never spec structure, but the
- * section walker is line-based: a `## ` inside a fence opens a bogus section, and
- * `isListItem` matches `^\s*[-*]\s`, so a C comment line (` * @brief ...`) or a YAML
- * list inside a fence becomes an outcome. Measured in the wild: one OpenSpec change
- * contributed 21 Doxygen `@brief` lines as "outcomes" and passed a gate a reviewer
- * fails it on (docs/research/openspec-corpus-audit.md).
- *
- * Fenced content is dropped from readiness fields so code cannot masquerade as a requirement.
- * Implementation Context is read separately with fences retained: code examples are part of
- * that handoff text, and stripping them would make adoption silently lose implementation detail.
- *
- * Indented (4-space) code blocks are deliberately NOT handled: they are
- * indistinguishable from indented list continuations, and dropping those would lose
- * real content. An unclosed fence swallows the rest of the document, which is what a
- * markdown renderer does, so the parser reads what the author sees.
- */
-function stripFencedBlocks(body) {
-    const out = [];
-    let fence = null;
-    for (const line of body.split('\n')) {
-        const marker = line.match(/^\s*(`{3,}|~{3,})/);
-        if (marker) {
-            const char = marker[1][0];
-            const len = marker[1].length;
-            if (!fence) {
-                fence = { char, len };
-                continue;
-            }
-            if (char === fence.char && len >= fence.len && /^\s*$/.test(line.slice(marker[0].length)))
-                fence = null;
-            continue;
-        }
-        if (!fence)
-            out.push(line);
-    }
-    return out.join('\n');
-}
-/**
- * Remove HTML comments before any structural parsing. Template scaffolds ship guidance inside
- * `<!-- ... -->`, and it is invisible when the markdown renders, so a reader that treats it as
- * content is reading something the author never wrote.
- *
- * Found by running the published preflight over an untouched `pathmode-intent` scaffold: the
- * Objective section held only a comment explaining what an objective is, that comment named "a
- * role, a team, an operator, an agent", and those actor words carried it past
- * `isObjectiveSpecific`. The scaffold reported a PASSING objective nobody had written. A first-run
- * verdict that praises an empty template is worse than one that blocks, because it is confidently
- * wrong at exactly the moment a new user is deciding whether to trust the tool at all.
- *
- * Applied AFTER `stripFencedBlocks`, so a `<!--` appearing as example content inside a fence is
- * already gone and cannot open a comment that eats real prose. An unterminated comment swallows
- * the rest of the document, matching both the fence rule above and what a markdown renderer does:
- * the parser reads what the author sees.
- */
-function stripHtmlComments(body) {
-    let withoutClosed = '';
-    let from = 0;
-    for (;;) {
-        const open = body.indexOf('<!--', from);
-        const close = open === -1 ? -1 : body.indexOf('-->', open + 4);
-        if (close === -1) {
-            withoutClosed += body.slice(from);
-            break;
-        }
-        withoutClosed += body.slice(from, open);
-        from = close + 3;
-    }
-    const dangling = withoutClosed.indexOf('<!--');
-    return dangling === -1 ? withoutClosed : withoutClosed.slice(0, dangling);
-}
+/** Sections as normalize.ts splits them, or with fenced blocks kept as text. */
 function splitSections(body, preserveFences = false) {
+    if (!preserveFences)
+        return (0, normalize_1.splitSections)(body);
     const sections = new Map();
     let current = null;
-    let fence = null;
-    let inComment = false;
-    for (const rawLine of body.split('\n')) {
-        let line = rawLine;
-        if (preserveFences) {
-            if (fence) {
-                current?.push(line);
-                const closing = line.match(/^\s*(`{3,}|~{3,})\s*$/);
-                if (closing && closing[1][0] === fence.char && closing[1].length >= fence.len)
-                    fence = null;
-                continue;
-            }
-            // Hide template comments outside code; comment delimiters inside code stay literal.
-            line = '';
-            let rest = rawLine;
-            while (rest) {
-                const at = rest.indexOf(inComment ? '-->' : '<!--');
-                if (at < 0) {
-                    if (!inComment)
-                        line += rest;
-                    break;
-                }
-                if (!inComment)
-                    line += rest.slice(0, at);
-                rest = rest.slice(at + (inComment ? 3 : 4));
-                inComment = !inComment;
-            }
-            const opening = line.match(/^\s*(`{3,}|~{3,})/);
-            if (opening) {
-                fence = { char: opening[1][0], len: opening[1].length };
-                current?.push(line);
-                continue;
-            }
-        }
-        const heading = sectionHeading(line);
-        if (heading !== null) {
-            current = [];
-            sections.set(heading, current);
+    for (const { raw, text, heading, fenced } of (0, bodyLines_1.scanBody)(body).lines) {
+        if (!heading || heading.level > 2) {
+            current?.push(fenced ? raw : text);
             continue;
         }
-        // An H1 ends the preceding section without opening a new one (it is the intent title).
-        if (/^#\s+/.test(line)) {
-            current = null;
-            continue;
-        }
+        current = heading.level === 2 && heading.text ? [] : null;
         if (current)
-            current.push(line);
+            sections.set(heading.text, current);
     }
     return sections;
 }
-function extractTitle(body) {
-    const match = body.match(/^#\s+(.+)$/m);
-    return match ? match[1].trim() : '';
-}
+const extractTitle = (body) => (0, normalize_1.titleOf)(body) ?? '';
 const FIELD_HEADINGS = [
     'Objective', 'Current State', 'Implementation Context', 'Outcomes',
     DECISIONS_HEADING, 'Constraints', 'Edge Cases', 'Health Metrics', 'Scope', 'Verification', 'Confirmations',
 ];
-/**
- * The other headings a field is read from, tried in order when its own heading is absent
- * (IntentSpec SPEC.md section 2). `Problem` / `Proposed outcome` are Claude Academy's proto-spec
- * vocabulary; `Why` is the What/Why shape of the ADLC explainers built on it. `What` is
- * deliberately NOT an outcomes alias: it usually states the solution, and an outcome is the
- * observable result, so it is a hint-only stand-in (intentspec-format/standInHeadings.ts).
- * Canonical sections remain authoritative, including deliberately empty ones; aliases do not
- * change readiness requirements. lib/intentMdParse.ts mirrors this.
- */
-exports.SECTION_ALIASES = {
-    Objective: ['Problem', 'Why'],
-    Outcomes: ['Proposed outcome'],
-};
 /**
  * Every `##` heading this parser reads into a field. A section under any other heading is not
  * part of the spec, so a save that rebuilds the file from the spec must carry it across instead
  * of dropping it (author-content.ts). Held to the extractors by local-reader-headings.test.ts.
  */
 exports.PARSED_SECTION_HEADINGS = FIELD_HEADINGS
-    .flatMap(heading => [heading, ...(exports.SECTION_ALIASES[heading] ?? [])]);
-/** The heading a field is read from: its own when present, else its first alias present. */
-function headingReadFor(present, heading) {
-    return [heading, ...(exports.SECTION_ALIASES[heading] ?? [])].find(candidate => present.has(candidate));
-}
-/** Frontmatter keys of the list fields parseIntentMarkdown reads with preferListThenFrontmatter. */
+    .flatMap(heading => [heading, ...(normalize_1.SECTION_ALIASES[heading] ?? [])]);
+/** Frontmatter keys of the list fields parseIntentMarkdown reads with listField. */
 const LIST_FIELD_FRONTMATTER = {
     Outcomes: 'outcomes',
     Constraints: 'constraints',
@@ -14061,15 +20903,15 @@ const LIST_FIELD_FRONTMATTER = {
  *   - an alias is shadowed by any heading tried before it for the same field, so a file with both
  *     `## Objective` and `## Problem` reads the first and never the second;
  *   - a frontmatter objective shadows every objective heading (the scalar precedence);
- *   - a frontmatter scope shadows `## Scope`, which the standard does not define;
+ *   - a frontmatter scope shadows `## Scope` (SPEC.md section 5);
  *   - frontmatter shadows a list field's section when that section holds no list item
- *     (listSectionWins), so a prose `## Proposed outcome` beside frontmatter `outcomes` is unread.
+ *     (sectionWins), so a prose `## Proposed outcome` beside frontmatter `outcomes` is unread.
  * Edge Cases and Verification apply their own frontmatter rules and have no aliases; the writer
  * emits both headings, so a save never needs to judge them here.
  */
 function readSectionHeadings(content) {
     const { data, content: rawBody } = parseFrontmatter(content);
-    const sections = splitSections(stripHtmlComments(stripFencedBlocks(rawBody)));
+    const sections = splitSections((0, normalize_1.contentOf)(rawBody));
     const read = new Set();
     for (const heading of FIELD_HEADINGS) {
         if (heading === 'Objective' && data.objective)
@@ -14077,118 +20919,16 @@ function readSectionHeadings(content) {
         if (heading === 'Scope' && (0, scope_1.readFrontmatterScope)(data.scope))
             continue;
         const listKey = LIST_FIELD_FRONTMATTER[heading];
-        if (listKey && !listSectionWins(sections, heading, data[listKey]))
+        if (listKey && !sectionWins(sections, heading, data[listKey]))
             continue;
-        const from = headingReadFor(sections, heading);
+        const from = (0, normalize_1.headingReadFor)(sections, heading);
         if (from !== undefined)
             read.add(from);
     }
     return read;
 }
-function sectionLines(sections, heading) {
-    const from = headingReadFor(sections, heading);
-    return from === undefined ? [] : sections.get(from);
-}
 function extractSection(sections, heading) {
-    return sectionLines(sections, heading).join('\n').trim();
-}
-/** Strip a list marker and an optional `[ ]` / `[x]` checkbox from a line. */
-function stripListMarker(line) {
-    return line.replace(/^\s*[-*]\s+(\[.\]\s+)?/, '').trim();
-}
-/** Append a wrapped line. Only new text is collapsed, or thousands of lines cost quadratic time. */
-function foldLine(item, line, folded) {
-    return `${folded ? item : item.replace(/\s+/g, ' ')} ${line.trim().replace(/\s+/g, ' ')}`;
-}
-function isListItem(line) {
-    return /^\s*[-*]\s/.test(line);
-}
-/**
- * Structure and generated captions are not content; everything else under a heading is.
- *
- * Two distinct exclusions, and they are not the same rule:
- *
- * A heading line is structure. `splitSections` only opens a section on `^## `, so a `### Regression
- * checks` subheading falls through as a body line, and treating it as prose made the HEADING an
- * executable check: a `## Verification` containing nothing but subheadings passed the gate.
- *
- * A generated caption is ours, not the author's, and the registry in serializeIntentMd.ts names
- * exactly which strings those are. This deliberately does NOT exclude all italic prose: an author
- * writing `*Must not slow down page load.*` under Constraints means it, and reporting that section
- * as absent is the accusation the four-state gate exists to stop making.
- */
-function isNotContent(line) {
-    return /^#{1,6}\s/.test(line.trim()) || (0, serializeIntentMd_1.isGeneratedCaption)(line);
-}
-/**
- * Items in a section, preserving what the author actually wrote.
- *
- * List items keep their existing boundaries: one item per marker, with an indented
- * continuation line folded into the item it wraps. A run of unindented non-list lines is one
- * paragraph, and one paragraph is one item; blank lines separate paragraphs. Prose is never
- * split into sentences, so an author who writes two independently checkable outcomes as two
- * paragraphs gets two items and one who writes them as a single block gets one.
- *
- * Before this, a `.filter(isListItem)` dropped every prose line here and the gates then
- * reported the section as `absent`, which told an author who had written a constraint in prose
- * that they had written nothing. Preserving the text is what lets readiness say `unconfirmed`
- * and quote it back instead. The gates themselves are unchanged: nothing about the parse
- * relaxes a threshold, and a formatting choice never earns a pass it would not otherwise get.
- */
-function extractItemsSection(sections, heading, { includeProse = true } = {}) {
-    const items = [];
-    let paragraph = [];
-    let lastWasListItem = false;
-    let folded = false;
-    const flushParagraph = () => {
-        const text = paragraph.join(' ').replace(/\s+/g, ' ').trim();
-        if (text)
-            items.push(text);
-        paragraph = [];
-    };
-    for (const line of sectionLines(sections, heading)) {
-        if (!line.trim()) {
-            flushParagraph();
-            lastWasListItem = false;
-            continue;
-        }
-        // Structure and generated captions are checked FIRST, so neither can be folded into the
-        // item above it or accumulated into a paragraph. A subheading is not a wrapped bullet.
-        if (isNotContent(line)) {
-            flushParagraph();
-            lastWasListItem = false;
-            continue;
-        }
-        if (isListItem(line)) {
-            flushParagraph();
-            const text = stripListMarker(line);
-            lastWasListItem = Boolean(text);
-            folded = false;
-            if (text)
-                items.push(text);
-            continue;
-        }
-        // A non-blank line straight after a list item is that item's wrapped text, not a new
-        // item. Markdown lazy continuation does not require indentation, and requiring it let a
-        // hard-wrapped bullet split into two items: wrapping must never manufacture an outcome
-        // that clears the two-outcome gate. A blank line is what ends an item. This runs
-        // whatever `includeProse` says, because wrapped text belongs to the list item, not to
-        // the prose the flag governs.
-        if (lastWasListItem && items.length) {
-            items[items.length - 1] = foldLine(items[items.length - 1], line, folded);
-            folded = true;
-            continue;
-        }
-        if (!includeProse) {
-            flushParagraph();
-            lastWasListItem = false;
-            continue;
-        }
-        lastWasListItem = false;
-        paragraph.push(line.trim());
-    }
-    flushParagraph();
-    return items;
+    return (0, normalize_1.sectionOf)(sections, heading).join('\n').trim();
 }
 /**
  * Parse `## Decisions & Ruled-Out Alternatives` entries written by `decisionLines()`:
@@ -14196,41 +20936,34 @@ function extractItemsSection(sections, heading, { includeProse = true } = {}) {
  * The separator is an em dash when written by us; a plain hyphen is accepted for hand-edited files.
  */
 /**
- * A section that has list items owns the field, prose included. A section that is prose only
- * yields to frontmatter, and is read only when there is no frontmatter to yield to.
- *
- * The middle step is the published normalization rule, conformance case "list fallback: a
- * section with no list items does not override frontmatter": prose under a heading must not
- * erase a structured frontmatter value. It is a rule about OVERRIDE, not about ignoring prose,
- * so a section mixing a bullet and a paragraph keeps both. The last step is the defect this
- * change exists for: with nothing in frontmatter either, prose used to vanish and the gate
- * reported the section as `absent`, telling the author they had written nothing.
+ * Whether a list field is read from its section: section items win over frontmatter, and a section
+ * without one does not (SPEC.md section 5). Shared by the parser and by readSectionHeadings, so a save
+ * judges a section read exactly when the parser reads it.
  */
-/**
- * Whether a list field is read from its section rather than from frontmatter: a section list
- * overrides frontmatter, section prose does not. The one statement of that rule, shared by the
- * parser (preferListThenFrontmatter) and by readSectionHeadings, so a save judges a section read
- * exactly when the parser reads it.
- */
-function listSectionWins(sections, heading, fromFrontmatter) {
-    return extractItemsSection(sections, heading, { includeProse: false }).length > 0
-        || preferSection([], fromFrontmatter).length === 0;
+function sectionWins(sections, heading, fromFrontmatter) {
+    return (0, normalize_1.itemsOf)((0, normalize_1.sectionOf)(sections, heading)).length > 0 || preferSection([], fromFrontmatter).length === 0;
 }
-function preferListThenFrontmatter(sections, heading, fromFrontmatter) {
-    return listSectionWins(sections, heading, fromFrontmatter)
-        ? extractItemsSection(sections, heading)
-        : preferSection([], fromFrontmatter);
+function listField(sections, heading, fromFrontmatter) {
+    return preferSection((0, normalize_1.itemsOf)((0, normalize_1.sectionOf)(sections, heading)), fromFrontmatter);
+}
+const DECISION = /^\*\*(.+?)\*\*\s*(?:\(instead of:\s*(.*?)\)\s*)?[—–-]\s*(.+)$/;
+/** The pattern tries every start and end, so a line far longer than any decision is not one. */
+const decisionIn = (text) => (text.length <= 20_000 ? text.match(DECISION) : null);
+const REOPEN = /^reopen if:\s*(.+)$/i;
+/** Whether extractDecisions reads this line of the section. A save names the ones it does not. */
+function isDecisionLine(line) {
+    return (0, normalize_1.isListItem)(line) && (!!decisionIn((0, normalize_1.itemText)(line)) || (/^\s/.test(line) && REOPEN.test((0, normalize_1.itemText)(line))));
 }
 function extractDecisions(sections) {
     const out = [];
     let last;
-    for (const line of sectionLines(sections, DECISIONS_HEADING)) {
-        if (!isListItem(line))
+    for (const line of (0, normalize_1.sectionOf)(sections, DECISIONS_HEADING)) {
+        if (!(0, normalize_1.isListItem)(line))
             continue;
-        const clean = stripListMarker(line);
+        const clean = (0, normalize_1.itemText)(line);
         // The writer's `  - reopen if: …` sub-bullet belongs to the decision directly above it.
         // Dropping it made every rewrite that read the log back strip a trigger the record holds.
-        const reopen = /^\s/.test(line) ? clean.match(/^reopen if:\s*(.+)$/i) : null;
+        const reopen = /^\s/.test(line) ? clean.match(REOPEN) : null;
         if (reopen) {
             if (last)
                 last.reopenTrigger = reopen[1].trim();
@@ -14239,7 +20972,7 @@ function extractDecisions(sections) {
         last = undefined;
         // `.*?` rather than `[^)]*`: a ruled-out alternative may contain parentheses ("(currentPeriodEnd)"),
         // and the old class dropped the whole decision, so a re-save that read the log back lost it.
-        const match = clean.match(/^\*\*(.+?)\*\*\s*(?:\(instead of:\s*(.*?)\)\s*)?[—–-]\s*(.+)$/);
+        const match = decisionIn(clean);
         if (!match)
             continue;
         const choice = match[1].trim();
@@ -14252,240 +20985,23 @@ function extractDecisions(sections) {
     }
     return out;
 }
-function extractEdgeCases(sections, opts = {}) {
-    const cases = [];
-    // Items come from the shared reader, so a prose paragraph is an item exactly as a bullet is
-    // and the pair patterns below are applied to both. Nothing here depends on the formatting.
-    for (const clean of extractItemsSection(sections, 'Edge Cases', opts)) {
-        // Pattern: **scenario**: expected behavior
-        const match = clean.match(/^\*\*(.+?)\*\*:\s*(.+)$/);
-        if (match) {
-            cases.push({ scenario: match[1], expectedBehavior: match[2] });
-            continue;
-        }
-        // Pattern: scenario -> expected behavior. ASCII `->` was added 2026-08-30 when the
-        // published normalization corpus caught this parser and the IntentSpec reference
-        // disagreeing: the reference took `->`, this took `→` and `:`. Accepting all three is
-        // the widening that makes the spec true rather than aspirational (SPEC.md section 2).
-        // The first separator after the first character; no lazy regex, for the reason above
-        // sectionHeading.
-        const separator = clean.slice(1).match(/->|→|:/);
-        const at = separator ? separator.index + 1 : -1;
-        const behavior = separator ? clean.slice(at + separator[0].length).trim() : '';
-        if (behavior) {
-            cases.push({ scenario: clean.slice(0, at).trim(), expectedBehavior: behavior });
-            continue;
-        }
-        // No pair in it. Keep the scenario so readiness can quote it back and ask for the
-        // expected behavior, and leave `expectedBehavior` empty: the gate requires both, so an
-        // unpaired item cannot pass, and no behavior is invented for the author. Dropping it,
-        // which is what happened before, reported the section as absent instead.
-        cases.push({ scenario: clean, expectedBehavior: '' });
-    }
-    return cases;
+/**
+ * Edge cases with both halves, from the section and else from frontmatter. An item that names only a
+ * scenario is not one, but it stays in the list with an empty behavior, so readiness can quote it back
+ * and ask. The gate needs both halves, so it cannot pass, and nothing is invented for the author.
+ */
+function edgeCasesOf(sections, fromFrontmatter) {
+    const items = (0, normalize_1.itemsOf)((0, normalize_1.sectionOf)(sections, 'Edge Cases'));
+    if (!items.some(normalize_1.splitEdgeCase) && fromFrontmatter.length)
+        return fromFrontmatter;
+    return items.map(productItems_1.edgeCaseOf);
 }
 /**
  * Extract Scope section with **In scope:** and **Out of scope:** sub-lists.
  * Matches the format emitted by formatIntentMd().
  */
 function extractScope(sections) {
-    const lines = sectionLines(sections, 'Scope');
-    if (lines.length === 0)
-        return null;
-    const inScope = [];
-    const outOfScope = [];
-    let target = null;
-    for (const line of lines) {
-        const trimmed = line.trim();
-        if (/^\*\*In scope[:*]*/i.test(trimmed)) {
-            target = inScope;
-            continue;
-        }
-        if (/^\*\*Out of scope[:*]*/i.test(trimmed)) {
-            target = outOfScope;
-            continue;
-        }
-        if (target && isListItem(line)) {
-            const item = stripListMarker(line);
-            if (item)
-                target.push(item);
-        }
-    }
-    if (inScope.length === 0 && outOfScope.length === 0)
-        return null;
-    const result = {};
-    if (inScope.length > 0)
-        result.inScope = inScope;
-    if (outOfScope.length > 0)
-        result.outOfScope = outOfScope;
-    return result;
-}
-/** Canonical kind labels written by `VERIFICATION_KIND_LABELS` in intent-compiler.ts. */
-const VERIFICATION_LABEL_TO_KIND = {
-    'fastest check': 'fastest',
-    'shipped signal': 'shipped-signal',
-    'regression guard': 'regression-guard',
-    'manual check': 'manual',
-    'automated test': 'test',
-};
-/** Legacy bucket labels from older intent.md files. Checked after the canonical labels. */
-const LEGACY_VERIFICATION_LABELS = [
-    [/^e2e tests?$/i, 'e2eTests'],
-    [/^unit tests?$/i, 'unitTests'],
-    [/^manual checks$/i, 'manualChecks'],
-];
-/** Inverse of `renderCheckLine()`: `description (verifies: X) [passing]`. */
-function parseCheckLine(text) {
-    let rest = text.trim();
-    let status;
-    let verifies;
-    const statusMatch = rest.match(/\[(unknown|passing|failing)\]$/i);
-    if (statusMatch) {
-        status = statusMatch[1].toLowerCase();
-        rest = rest.slice(0, statusMatch.index).trim();
-    }
-    if (rest.endsWith(')')) {
-        // Its value holds no `)`, so it starts after the one before last.
-        const from = rest.lastIndexOf(')', rest.length - 2) + 1;
-        const open = rest.slice(from).search(/\(verifies:/i);
-        if (open !== -1) {
-            const value = rest.slice(from + open + '(verifies:'.length, -1).trim();
-            if (value)
-                verifies = value;
-            rest = rest.slice(0, from + open).trim();
-        }
-    }
-    return { description: rest, status, verifies };
-}
-/** Read a `**Label**:` heading inside the Verification section. */
-function parseVerificationLabel(line) {
-    const match = line.trim().match(/^\*\*(.+?)\*\*\s*(?::\s*)?$/);
-    return match ? match[1].trim() : null;
-}
-/**
- * Extract the Verification section. Canonical kind labels ("Fastest check", "Shipped signal",
- * "Regression guard", "Manual check", "Automated test") become `checks[]`; legacy labels
- * ("E2E Tests", "Unit Tests", "Manual Checks") keep their string-array buckets, which
- * `toVerificationChecks()` in intent-compiler.ts adapts on read.
- */
-function extractVerification(sections, { includeProse = true } = {}) {
-    const lines = sectionLines(sections, 'Verification');
-    if (lines.length === 0)
-        return {};
-    const result = {};
-    let currentKind = null;
-    let currentLegacy = null;
-    let sawLabel = false;
-    // Prose is preserved here on the same terms as everywhere else: a run of unindented
-    // non-list lines is one paragraph and one check, attributed to the bucket it was written
-    // under, and an indented wrap folds into the check above it rather than becoming a check of
-    // its own. A bullet parses exactly as it did before.
-    const paragraph = [];
-    // A holder, not a bare `let`: TypeScript narrows a variable assigned only inside
-    // closures down to its initializer, and the call below then reads as `never`.
-    const last = { append: null };
-    const pushText = (text) => {
-        if (currentKind) {
-            const { description, status, verifies } = parseCheckLine(text);
-            if (!description) {
-                last.append = null;
-                return;
-            }
-            const check = { kind: currentKind, description };
-            if (status)
-                check.status = status;
-            if (verifies)
-                check.verifies = verifies;
-            (result.checks ||= []).push(check);
-            let folded = false;
-            last.append = (extra) => { check.description = foldLine(check.description, extra, folded); folded = true; };
-            return;
-        }
-        const bucket = currentLegacy
-            ? (result[currentLegacy] ||= [])
-            // IntentSpec labels are optional. Treat an ungrouped item as a manual check so a
-            // valid flat `## Verification` section survives adoption instead of disappearing.
-            : sawLabel ? null : (result.manualChecks ||= []);
-        if (!bucket) {
-            last.append = null;
-            return;
-        }
-        bucket.push(text);
-        let folded = false;
-        last.append = (extra) => { bucket[bucket.length - 1] = foldLine(bucket[bucket.length - 1], extra, folded); folded = true; };
-    };
-    const flushParagraph = () => {
-        const text = paragraph.join(' ').replace(/\s+/g, ' ').trim();
-        paragraph.length = 0;
-        if (text)
-            pushText(text);
-    };
-    for (const line of lines) {
-        const label = parseVerificationLabel(line);
-        if (label) {
-            // Flush before switching buckets so the paragraph lands under the label it was
-            // written beneath, not the next one.
-            flushParagraph();
-            last.append = null;
-            sawLabel = true;
-            const kind = VERIFICATION_LABEL_TO_KIND[label.toLowerCase()];
-            if (kind) {
-                currentKind = kind;
-                currentLegacy = null;
-                continue;
-            }
-            const legacy = LEGACY_VERIFICATION_LABELS.find(([re]) => re.test(label));
-            if (legacy) {
-                currentKind = null;
-                currentLegacy = legacy[1];
-                if (!result[currentLegacy])
-                    result[currentLegacy] = [];
-                continue;
-            }
-            // Unknown bold label — stop attributing lines to the previous bucket.
-            currentKind = null;
-            currentLegacy = null;
-            continue;
-        }
-        if (!line.trim()) {
-            flushParagraph();
-            last.append = null;
-            continue;
-        }
-        // Structure first, so a `### Regression checks` subheading under `## Verification` can
-        // neither become a check of its own nor be folded into the check above it. It used to
-        // become one, and a Verification section holding nothing but subheadings passed.
-        if (isNotContent(line)) {
-            flushParagraph();
-            last.append = null;
-            continue;
-        }
-        if (isListItem(line)) {
-            flushParagraph();
-            const text = stripListMarker(line);
-            if (!text) {
-                last.append = null;
-                continue;
-            }
-            pushText(text);
-            continue;
-        }
-        // Lazy continuation, as above: a wrapped check is one check.
-        if (last.append) {
-            last.append(line.trim());
-            continue;
-        }
-        if (!includeProse) {
-            flushParagraph();
-            continue;
-        }
-        paragraph.push(line.trim());
-    }
-    flushParagraph();
-    return result;
-}
-function hasVerificationContent(v) {
-    return !!(v.checks?.length || v.e2eTests?.length || v.unitTests?.length || v.manualChecks?.length);
+    return (0, scope_1.readScopeSection)((0, normalize_1.sectionOf)(sections, 'Scope'));
 }
 
 
@@ -14656,6 +21172,7 @@ exports.readOpenSpecChangeForPathmode = readOpenSpecChangeForPathmode;
 const fs_1 = __importDefault(__nccwpck_require__(9896));
 const path_1 = __importDefault(__nccwpck_require__(6928));
 const openspec_reader_1 = __nccwpck_require__(7290);
+const verificationSection_1 = __nccwpck_require__(5218);
 const local_reader_1 = __nccwpck_require__(8963);
 /** The file the `pathmode-intent` schema's `product-intent` artifact generates. */
 exports.CHANGE_LOCAL_INTENT_FILE = 'intent.md';
@@ -14663,31 +21180,20 @@ function isProductReadError(r) {
     return r.error !== undefined;
 }
 /**
- * Does a verification object hold anything?
- *
- * A deliberately tiny local predicate rather than `toVerificationChecks` from the intent
- * compiler: importing that pulled roughly a thousand generated lines of the compiler into the
- * published CLI bundle, and nothing here needs to normalize checks. The verification object
- * travels verbatim, so all this has to answer is "is there content".
- */
-function hasVerificationContent(v) {
-    if (!v || typeof v !== 'object')
-        return false;
-    const src = v;
-    return Boolean(src.checks?.length || src.manualChecks?.length || src.unitTests?.length || src.e2eTests?.length);
-}
-/**
  * Does this parse carry any product judgment at all?
  *
  * Title alone does not count: `parseIntentMarkdown` defaults it to 'Untitled Intent', so a file
- * of pure comments would otherwise read as "recognized" and grade as five empty gates.
+ * of pure comments would otherwise read as "recognized" and grade as five empty gates. Text that was
+ * not read does count: the verdict quotes it, which helps more than saying the sections are missing.
  */
 function carriesJudgment(intent) {
     return Boolean((intent.objective || '').trim() ||
         (intent.outcomes || []).length ||
         (intent.constraints || []).length ||
         (intent.edgeCases || []).length ||
-        hasVerificationContent(intent.verification));
+        (0, verificationSection_1.hasVerificationContent)(intent.verification) ||
+        (intent.unreadText || []).length ||
+        (intent.notInEffect || []).length);
 }
 /** Project a parsed intent.md onto the six-gate shape, keeping what makes it an intent.md. */
 function intentToProjection(intent) {
@@ -14714,7 +21220,9 @@ function intentToProjection(intent) {
     // section is indistinguishable from one that never had the concept.
     if (intent.confirmations?.length)
         spec.confirmations = intent.confirmations;
-    return spec;
+    // What the parser saw and did not read, so this preflight names it too.
+    const { standInHeadings, notInEffect, unreadText } = intent;
+    return Object.assign(spec, standInHeadings && { standInHeadings }, notInEffect && { notInEffect }, unreadText && { unreadText });
 }
 /**
  * Read a change's product judgment, preferring a change-local intent.md.
@@ -14762,12 +21270,13 @@ function readOpenSpecChangeForPathmode(ref, io = {}) {
         `Product judgment read from ${exports.CHANGE_LOCAL_INTENT_FILE}; proposal.md, design.md, spec deltas, and tasks.md were not merged into these fields.`,
     ];
     // Rule 4, said out loud rather than inferred from an empty verdict line.
+    const unread = new Set((intent.unreadText || []).map(({ field }) => field));
     const blank = [
         !(intent.objective || '').trim() && 'objective',
-        !(intent.outcomes || []).length && 'outcomes',
-        !(intent.constraints || []).length && 'constraints',
-        !(intent.edgeCases || []).length && 'edge cases',
-        !hasVerificationContent(intent.verification) && 'verification',
+        !(intent.outcomes || []).length && !unread.has('outcomes') && 'outcomes',
+        !(intent.constraints || []).length && !unread.has('constraints') && 'constraints',
+        !(intent.edgeCases || []).length && !unread.has('edgeCases') && 'edge cases',
+        !(0, verificationSection_1.hasVerificationContent)(intent.verification) && !unread.has('verification') && 'verification',
     ].filter(Boolean);
     if (blank.length) {
         notes.push(`${exports.CHANGE_LOCAL_INTENT_FILE} left ${blank.join(', ')} empty. These are reported as missing rather than filled in from proposal.md, because an unfinished product judgment is the thing worth seeing.`);
@@ -14857,7 +21366,7 @@ exports.isReadinessStamp = isReadinessStamp;
 exports.formatReadinessFrontmatter = formatReadinessFrontmatter;
 exports.formatReadinessVerdict = formatReadinessVerdict;
 const briefChoices_1 = __nccwpck_require__(8742);
-const standInHeadings_1 = __nccwpck_require__(9176);
+const unreadText_1 = __nccwpck_require__(5302);
 const finnishReadinessVocabulary_1 = __nccwpck_require__(3323);
 var briefChoices_2 = __nccwpck_require__(8742);
 Object.defineProperty(exports, "readOpenProductChoices", ({ enumerable: true, get: function () { return briefChoices_2.readOpenProductChoices; } }));
@@ -14991,7 +21500,7 @@ const OUTCOME_WORD_NUMBER_RE = new RegExp(`\\b(?:exactly|precisely|only|just|all
 const OUTCOME_WORD_AMOUNT_RE = new RegExp(`\\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|ninety)\\s+` +
     `(?:(?:business|working|calendar|consecutive|full)\\s+)?(?:(?:seconds|minutes|hours|days|weeks|months|years)\\b(?!\\s+ago\\b)|(?:percent|clicks|taps|attempts)\\b|times\\b(?!\\s+better\\b))` +
     `|\\bone\\s+(?:minute|hour|day|week|month|year)\\s+(?:before|after|in advance)\\b`, 'i');
-const OUTCOME_METRIC_RE = /\b(under|within|at least|no more than|fewer than|less than|more than|reach\w*|drop\w*|ris\w*|grow\w*|increas\w*|decreas\w*|reduc\w*|eliminat\w*|stays?\s+(under|below|above|within)|from\s+.+\s+to\s+|success rate|completion rate|conversion|retention|adoption|rate\b|score|benchmark|baseline|per\s+\w+|time[- ]to)\b/i;
+const OUTCOME_METRIC_RE = /\b(under|within|at least|no more than|fewer than|less than|more than|reach\w*|drop\w*|ris\w*|grow\w*|increas\w*|decreas\w*|reduc\w*|eliminat\w*|stays?\s+(under|below|above|within)|from\s.{1,200}?\sto\s|success rate|completion rate|conversion|retention|adoption|rate\b|score|benchmark|baseline|per\s+\w+|time[- ]to)\b/i;
 const OUTCOME_CAPABILITY_RE = /\b([a-z]+s?|they|anyone|everyone)\s+(can|could|sees?|views?|receives?|gets?|is able|are able|able to)\b/i;
 const OUTCOME_STATE_RE = /\b(no longer|without\s+\w+|is fully|are fully|displays?|shows?|appears?|visible|notified|confirmed|enabled|disabled|redirected|templated|automated|documented|exists?|persists?|never|always|produces?\s+no\b|results?\s+in\s+no\b|with\s+no\b|free of)\b/i;
 // Observable changes can describe a replacement, a filtered set or a user action.
@@ -15026,7 +21535,7 @@ exports.READINESS_BLOCKER_DESCRIPTIONS = {
  * MIRROR of `OUTCOMES_TOO_FEW_BLOCKER` in lib/intentReadiness.ts; see its comment for why the
  * outcomes gate needs two messages. The threshold is unchanged.
  */
-exports.READINESS_OUTCOMES_TOO_FEW_BLOCKER = 'Fewer than two outcomes. Name at least two, one per line or paragraph, so each can be checked on its own.';
+exports.READINESS_OUTCOMES_TOO_FEW_BLOCKER = 'Fewer than two outcomes. Name at least two, one per list item, so each can be checked on its own.';
 /**
  * MIRROR of `OBJECTIVE_ABSENT_BLOCKER` in lib/intentReadiness.ts: "too vague" is a judgment about
  * text, and it was printed when the reader found none. Absent is decided as `detail.objective`
@@ -15296,7 +21805,7 @@ function computeReadinessVerdict(spec) {
         // Only when it OVERRIDES the static message, so the common shape is untouched.
         const resolved = readinessBlockerFor(key, spec);
         const override = resolved && resolved !== exports.READINESS_BLOCKER_DESCRIPTIONS[key] ? { blocker: resolved } : {};
-        const hint = (0, standInHeadings_1.standInHintFor)(key, spec.standInHeadings);
+        const hint = (0, unreadText_1.absentHintFor)(key, spec);
         detail[key] = signals[key]
             ? { state: 'pass', ...(text ? { extracted: text } : {}) }
             : text
@@ -15321,6 +21830,7 @@ function computeReadinessVerdict(spec) {
         openProductChoices,
         locallyAnsweredChoices,
         choiceClaimWarnings,
+        readingWarnings: (0, unreadText_1.readingWarnings)(spec, exports.READINESS_GATE_ORDER.filter(k => detail[k].hint)),
         executionReady: confirmedReady && openProductChoices.length === 0,
     };
 }
@@ -15398,16 +21908,15 @@ function formatReadinessFrontmatter(verdict) {
  * Constraints, edge cases and verification get a hint too, but a plainer one. Their measured
  * misses were extraction failures, and the audit never measured their lexical recall, so the
  * copy states what was read and what is missing from it and stops there. It does not say the
- * check is probably wrong, because for these three there is no evidence that it is. They earn
- * a hint at all only because the parser now preserves prose: before that, an unread section
- * reached this code as `absent`, there was nothing extracted to quote, and the reader was told
- * it had written nothing.
+ * check is probably wrong, because for these three there is no evidence that it is. A section
+ * with text but no item has nothing extracted to quote: packages/intentspec-format/unreadText.ts
+ * names that text.
  */
 const UNCONFIRMED_HINT = {
     objective: 'Read this, but could not confirm an affected actor and a concrete problem in it. If it already names them, this check reads a fixed English and Finnish vocabulary and may be missing valid phrasing:',
     outcomes: 'Read these, but could not confirm an observable threshold in enough of them. If they are already observable, this check reads a fixed English and Finnish vocabulary and may be missing valid phrasing:',
     constraints: 'Read this, but could not confirm a hard limit in it. A constraint names something that must never happen:',
-    edgeCases: 'Read this, but no expected behavior was paired with it. Write the case as "situation: what should happen", one per line or paragraph:',
+    edgeCases: 'Read this, but no expected behavior was paired with it. Write the case as "situation: what should happen", one per list item:',
     verification: 'Read this, but could not confirm a check specific enough to run. A check names a command or a stated expected result:',
 };
 /**
@@ -15498,7 +22007,7 @@ repairHint) {
                 lines.push(`    ↳ ${hint}`);
                 lines.push(`      "${truncateForQuote(d.extracted)}"`);
             }
-            // Nothing was read, but the file has a section standing in for this field.
+            // Nothing was read, but the file has text for this field that does not count.
             if (d?.state === 'absent' && d.hint)
                 lines.push(`    ↳ ${d.hint}`);
         }
@@ -15515,6 +22024,8 @@ repairHint) {
         // Mode-neutral on purpose: keyless, the choices live in intent.md and there is no proposal review.
         lines.push('  A recommendation attached to an open choice is an assumption, not a requirement. A person answers or explicitly excludes each one before implementing.');
     }
+    for (const warning of verdict.readingWarnings ?? [])
+        lines.push(`  ⚠ ${warning}`);
     lines.push('');
     lines.push(exports.READINESS_GATE_ORDER.map(k => {
         const st = resolved(k);
@@ -15525,6 +22036,607 @@ repairHint) {
         lines.push(repairHint ?? 'Do not implement. An incomplete or placeholder intent is still an existing proposal; do not treat it as a missing intent and draft a replacement. If the request does not supply a missing product decision, STOP and ask one targeted question before rewriting its objective, outcomes, or constraints or calling intent_save. Do not replace the failing text with assumed requirements just to pass. Wording repairs must preserve supplied requirements; behavior the request leaves unresolved stays an open product choice. Do not fill constraints or edge cases from the current code alone: keep a current behavior only where the request or a named decision requires it. After the person answers, save with intent_save and re-run check_intent_readiness. The verdict is deterministic: the same spec always gets the same result.');
     }
     return lines.join('\n');
+}
+
+
+/***/ }),
+
+/***/ 6590:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+"use strict";
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.sectionLabel = void 0;
+exports.removedText = removedText;
+const util_1 = __nccwpck_require__(9023);
+const bodyLines_1 = __nccwpck_require__(2895);
+const normalize_1 = __nccwpck_require__(39);
+const serializeIntentMd_1 = __nccwpck_require__(229);
+const author_content_1 = __nccwpck_require__(7753);
+const author_frontmatter_1 = __nccwpck_require__(4294);
+const local_reader_1 = __nccwpck_require__(8963);
+const verificationSection_1 = __nccwpck_require__(5218);
+const writeText_1 = __nccwpck_require__(6396);
+const PLACES = ['Frontmatter', 'Title', 'Above the title', 'Under the title'];
+/** `RemovedText.section` as a reply names it: `## Scope`, or `the frontmatter`. */
+const sectionLabel = (section) => !PLACES.includes(section) ? `## ${section}` : / /.test(section) ? `the text ${section.toLowerCase()}` : `the ${section.toLowerCase()}`;
+exports.sectionLabel = sectionLabel;
+const CANONICAL = new Map(Object.entries(normalize_1.SECTION_ALIASES).flatMap(([heading, aliases]) => aliases.map(alias => [alias, heading])));
+/** Only here does a bold line decide what the items under it mean (SPEC.md section 5). */
+const LABELLED = new Set(['Scope', 'Verification']);
+/** The banner on an unauthorized proposal is ours. It stands above the title. */
+function withoutBanner(body) {
+    const lines = body.split('\n');
+    const first = lines.findIndex(line => ((0, normalize_1.headingOf)(line)?.level ?? 3) <= 2);
+    return [...(0, serializeIntentMd_1.withoutAuthorizationGate)(first === -1 ? lines : lines.slice(0, first)), ...(first === -1 ? [] : lines.slice(first))].join('\n');
+}
+/** An edge case can be written with an arrow or a colon, and the writer uses one of them. */
+function edgeCaseText(text) {
+    const edgeCase = (0, normalize_1.splitEdgeCase)(text);
+    // Without a behavior there is only the scenario, which the writer sets in bold.
+    return edgeCase ? `${edgeCase.scenario}: ${edgeCase.expectedBehavior}` : text.replace(/^\*\*(.+)\*\*:?$/, '$1');
+}
+function unitsOf(body) {
+    const units = [];
+    let section = 'Above the title';
+    // A line above the title moves under it.
+    let heading = 'Under the title';
+    let label = '';
+    let parent = '';
+    let open = null;
+    // A check is placed by its kind: the writer uses other labels than an author, or adds one.
+    const place = (extra = '') => [heading, heading === 'Verification' ? (0, verificationSection_1.kindUnderLabel)(label).kind : label, extra].join('\u0000');
+    const add = (text, raw, extra = '', holds) => {
+        const unit = { place: place(extra), section: label ? `${section}, ${label}` : section, text, raw, holds };
+        units.push(unit);
+        return unit;
+    };
+    for (const { raw: line, text: withoutComments, heading: h, fenced } of (0, bodyLines_1.scanBody)(withoutBanner(body)).lines) {
+        const text = line.trim();
+        if (fenced || (text && !withoutComments.trim())) {
+            // Code and comments are kept line by line, and a heading in them is only text.
+            if (text)
+                add(text, text, 'verbatim');
+            open = null;
+            continue;
+        }
+        if (h && h.level <= 2) {
+            label = '';
+            parent = '';
+            open = null;
+            if (h.level === 1) {
+                section = 'Title';
+                heading = 'Title';
+                add((0, writeText_1.joinLines)(h.text), text);
+                section = heading = 'Under the title';
+            }
+            else {
+                section = h.text;
+                heading = CANONICAL.get(h.text) ?? h.text;
+                add('', '', 'heading', 'heading');
+            }
+            if (withoutComments !== line)
+                add(text, text, 'verbatim');
+            continue;
+        }
+        if (!text || (0, serializeIntentMd_1.isGeneratedCaption)(line)) {
+            open = null;
+            continue;
+        }
+        const bold = LABELLED.has(heading) ? text.match(/^\*\*([^*]+?):?\*\*\s*:?$/) : null;
+        if (bold) {
+            label = bold[1].trim().toLowerCase();
+            parent = '';
+            open = null;
+            if (heading !== 'Verification')
+                add('', '', 'label', 'label');
+            else if (!(0, verificationSection_1.kindUnderLabel)(label).ours)
+                add(label, text, 'label');
+            continue;
+        }
+        const item = line.match(/^(\s*)(?:[-*+]|\d+[.)])\s+(.*)$/);
+        if (item) {
+            // An empty checkbox is formatting. A ticked one says something, so it stays in the text.
+            // The status after a check is the workspace's own.
+            const said = heading === 'Verification' ? item[2].replace(/\s*\[(?:unknown|passing|failing)\]\s*$/i, '') : item[2];
+            const content = (0, writeText_1.joinLines)(said.replace(/^\[ \]\s*/, ''));
+            const nested = item[1].length > 0 && parent !== '';
+            const edgeCase = heading === 'Edge Cases';
+            open = add(content, item[2].trim(), nested ? `under ${edgeCase ? edgeCaseText(parent) : parent}` : 'item');
+            open.edgeCase = edgeCase && !nested;
+            if (!nested)
+                parent = content.replace(/^\[[xX]\]\s*/, '');
+        }
+        else if (open && !h) {
+            // A wrapped line belongs to the text above it, wherever the line happens to break.
+            if (open.text === parent)
+                parent = `${parent} ${(0, writeText_1.joinLines)(text)}`;
+            open.text = `${open.text} ${(0, writeText_1.joinLines)(text)}`;
+            open.raw = `${open.raw} ${text}`;
+        }
+        else {
+            open = add((0, writeText_1.joinLines)(h ? h.text : text), text, 'text');
+            if (h)
+                open = null;
+        }
+    }
+    // Only now is an item whole: it can go on over several lines.
+    return units.map(unit => unit.edgeCase ? { ...unit, text: edgeCaseText(unit.text) } : unit);
+}
+function removedFromBody(before, after) {
+    const key = (unit) => `${unit.place}\u0000${unit.text}`;
+    // Counted, not just present: a place can hold the same text twice and lose one of them.
+    const left = new Map();
+    for (const unit of unitsOf(after))
+        left.set(key(unit), (left.get(key(unit)) ?? 0) + 1);
+    const units = unitsOf(before);
+    const out = [];
+    units.forEach((unit, i) => {
+        const count = left.get(key(unit)) ?? 0;
+        if (count > 0) {
+            left.set(key(unit), count - 1);
+            return;
+        }
+        if (unit.holds) {
+            // A heading or a label with text under it is named by that text.
+            const next = units[i + 1];
+            if (next && next.section === unit.section && !next.holds)
+                return;
+            out.push({ section: unit.section, lines: [] });
+            return;
+        }
+        const last = out[out.length - 1];
+        if (last?.section === unit.section)
+            last.lines.push(unit.raw);
+        else
+            out.push({ section: unit.section, lines: [unit.raw] });
+    });
+    return out;
+}
+/** Keys the workspace settles on its own, so a new value is not something a person lost. */
+const SETTLED = new Set(serializeIntentMd_1.INTENT_MD_FRONTMATTER_KEYS.filter(key => !['severity', 'productChoices', 'outcomeMeasurements'].includes(key)));
+function isSettled(key, value) {
+    // `source` is a plain word, so a team may have written its own.
+    if (key === 'source')
+        return (0, author_frontmatter_1.isWorkspaceSource)(value);
+    // Older exports wrote how many evidence items there were.
+    if (key === 'evidence')
+        return typeof value === 'number';
+    return SETTLED.has(key);
+}
+const strings = (value) => typeof value === 'string' ? [(0, writeText_1.joinLines)(value)]
+    : Array.isArray(value) ? value.flatMap(strings)
+        : value && typeof value === 'object' ? [JSON.stringify(value)] : value === undefined || value === null ? [] : [String(value)];
+/** The halves are compared, and anything else, an id for one, on its own: a section has no place for it. */
+const edgeCases = (value) => !Array.isArray(value) ? strings(value) : value.flatMap(entry => {
+    const { scenario, expectedBehavior, ...rest } = (entry && typeof entry === 'object' ? entry : {});
+    return typeof scenario === 'string' && typeof expectedBehavior === 'string'
+        ? [`${(0, writeText_1.joinLines)(scenario)}: ${(0, writeText_1.joinLines)(expectedBehavior)}`,
+            ...Object.entries(rest).map(([name, extra]) => `${name} ${JSON.stringify(extra)} of ${JSON.stringify((0, writeText_1.joinLines)(scenario))}`)]
+        : strings([entry]);
+});
+const isEmptyList = (value) => Array.isArray(value) && value.length === 0;
+const withoutAnchors = (evidence) => !Array.isArray(evidence) ? evidence
+    : evidence.map(item => item && typeof item === 'object' ? { ...item, anchors: undefined } : item);
+/** `items` without the ones `kept` also has, each counted once. */
+function without(items, kept) {
+    const left = [...kept];
+    return items.filter(item => {
+        const at = left.indexOf(item);
+        if (at !== -1)
+            left.splice(at, 1);
+        return at === -1;
+    });
+}
+/** The entries of a structured field that are gone or different, each in a few words. */
+function changedEntries(value, written) {
+    if (!Array.isArray(value))
+        return [JSON.stringify(value)];
+    const kept = Array.isArray(written) ? written : [];
+    return value.filter(entry => !kept.some(other => (0, util_1.isDeepStrictEqual)(entry, other))).map(entry => {
+        const { question, answer } = (entry ?? {});
+        return typeof question !== 'string' ? JSON.stringify(entry)
+            : typeof answer === 'string' ? `${(0, writeText_1.joinLines)(question)} (answer: ${JSON.stringify((0, writeText_1.joinLines)(answer))})` : (0, writeText_1.joinLines)(question);
+    });
+}
+const withOutcomeText = (entries, doc) => !Array.isArray(entries) ? entries : entries.map(entry => {
+    const { outcome, ...rest } = (entry && typeof entry === 'object' ? entry : {});
+    const at = typeof outcome === 'number' && Array.isArray(doc.outcomes) ? doc.outcomes[outcome] : undefined;
+    return at === undefined ? entry : { outcome: (0, writeText_1.joinLines)(typeof at === 'string' ? at : String(at.text ?? '')), ...rest };
+});
+function removedFromFrontmatter(before, after) {
+    const old = (0, local_reader_1.parseFrontmatter)(before).data;
+    const written = (0, local_reader_1.parseFrontmatter)(after).data;
+    // As SPEC.md section 5 reads it, so a field that moved to its section is compared with that section.
+    const now = (0, author_frontmatter_1.normalizedDocument)(after);
+    const lines = [];
+    for (const [key, value] of Object.entries(old)) {
+        if ((0, util_1.isDeepStrictEqual)(value, written[key]) || isSettled(key, value))
+            continue;
+        // A link that moved with its item is not a loss, and one taken off is reported by the plan.
+        if (key === 'evidence' && (0, util_1.isDeepStrictEqual)(withoutAnchors(value), withoutAnchors(written[key])))
+            continue;
+        if (key === 'scope' && value && typeof value === 'object' && !Array.isArray(value)) {
+            const scope = (now.scope ?? {});
+            if (!Object.keys(value).length && !now.scope)
+                lines.push('scope: {}');
+            for (const [list, listed] of Object.entries(value)) {
+                if (isEmptyList(listed) && !isEmptyList(scope[list]))
+                    lines.push(`scope.${list}: []`);
+                const gone = without(strings(listed), strings(scope[list]));
+                if (gone.length)
+                    lines.push(`scope.${list}: ${gone.join('; ')}`);
+            }
+            continue;
+        }
+        if (key === 'productChoices' || key === 'outcomeMeasurements') {
+            // A recipe names its outcome by position, so it is compared by the outcome's text.
+            const [from, to] = key === 'outcomeMeasurements' ? [withOutcomeText(value, (0, author_frontmatter_1.normalizedDocument)(before)), withOutcomeText(written[key], now)] : [value, written[key]];
+            lines.push(...changedEntries(from, to).map(entry => `${key}: ${entry}`));
+            continue;
+        }
+        const read = key === 'edgeCases' ? edgeCases : strings;
+        const field = key === 'userGoal' ? 'title' : key;
+        const isField = ['title', 'userGoal', 'objective', 'outcomes', 'constraints', 'healthMetrics', 'edgeCases', 'verification'].includes(key);
+        // `constraints: []` says there are none, which a missing key does not.
+        if (isField && isEmptyList(value)) {
+            if (!isEmptyList(now[field]))
+                lines.push(`${key}: []`);
+            continue;
+        }
+        const gone = without(read(value), isField ? read(now[field]) : []);
+        if (isField ? gone.length : true) {
+            lines.push(`${key}: ${isField ? gone.join('; ') : typeof value === 'string' ? value : JSON.stringify(value)}`);
+        }
+    }
+    // A line that starts with # in a block of text is part of a value, which is named already.
+    return [...lines, ...without(commentsIn(before), commentsIn(after)).filter(comment => !lines.some(line => line.includes(comment)))];
+}
+/** YAML comments: text a person wrote that no parsed value holds. */
+function commentsIn(content) {
+    const lines = content.split('\n');
+    if (!lines[0].startsWith('---'))
+        return [];
+    const end = lines.findIndex((line, i) => i > 0 && line.startsWith('---'));
+    return lines.slice(1, end === -1 ? undefined : end).flatMap(line => {
+        const comment = line.replace(/"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'/g, quoted => ' '.repeat(quoted.length)).search(/(?:^|\s)#/);
+        return comment === -1 ? [] : [line.slice(comment).trim()];
+    });
+}
+function removedText(before, after) {
+    const now = (0, normalize_1.plainText)(after);
+    const old = (0, author_content_1.asWrittenNow)((0, normalize_1.plainText)(before), now);
+    const header = removedFromFrontmatter(old, now);
+    return [
+        ...(header.length ? [{ section: 'Frontmatter', lines: header }] : []),
+        ...removedFromBody((0, local_reader_1.parseFrontmatter)(old).content, (0, local_reader_1.parseFrontmatter)(now).content),
+    ];
+}
+
+
+/***/ }),
+
+/***/ 8107:
+/***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
+
+"use strict";
+
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.replaceFile = replaceFile;
+const node_crypto_1 = __importDefault(__nccwpck_require__(7598));
+const node_fs_1 = __importDefault(__nccwpck_require__(3024));
+const node_path_1 = __importDefault(__nccwpck_require__(6760));
+const write_confinement_1 = __nccwpck_require__(6726);
+/**
+ * Replace a file's content whole or not at all (security audit 2026-12-23, S1-20).
+ *
+ * A direct write truncates first, so a crash or a full disk in the middle lost the file. This
+ * writes a temporary file beside the target and renames it over. `root` is the repository the write
+ * must stay inside: it is checked here, right before the write, because the callers' own check can
+ * be a network request or a browser approval old, and the path can have become a link since.
+ *
+ * What a direct write did is kept: a link that is allowed stays a link and its target is updated,
+ * permissions carry over, and a read-only file is refused.
+ */
+function replaceFile(file, content, options = {}) {
+    if (options.root !== undefined) {
+        const escape = (0, write_confinement_1.writeEscapes)(file, options.root);
+        if (escape)
+            throw new Error(`Not written. ${escape}`);
+    }
+    let target = file;
+    let mode = options.mode;
+    let exists = true;
+    try {
+        target = node_fs_1.default.realpathSync(file);
+    }
+    catch (error) {
+        if (error.code !== 'ENOENT')
+            throw error;
+        exists = false;
+    }
+    if (exists) {
+        // Renaming over a read-only file would succeed where writing to it does not.
+        node_fs_1.default.accessSync(target, node_fs_1.default.constants.W_OK);
+        mode ??= node_fs_1.default.statSync(target).mode & 0o777;
+    }
+    const temporary = node_path_1.default.join(node_path_1.default.dirname(target), `.${node_path_1.default.basename(target)}.${process.pid}.${node_crypto_1.default.randomBytes(6).toString('hex')}.tmp`);
+    try {
+        const fd = node_fs_1.default.openSync(temporary, 'wx', mode ?? 0o666);
+        try {
+            node_fs_1.default.writeFileSync(fd, content, 'utf8');
+            // The process umask may have narrowed the mode the file had.
+            if (mode !== undefined)
+                try {
+                    node_fs_1.default.fchmodSync(fd, mode);
+                }
+                catch { /* not a POSIX filesystem */ }
+            node_fs_1.default.fsyncSync(fd);
+        }
+        finally {
+            node_fs_1.default.closeSync(fd);
+        }
+        node_fs_1.default.renameSync(temporary, target);
+    }
+    catch (error) {
+        node_fs_1.default.rmSync(temporary, { force: true });
+        // A folder that takes no new files, or a file another program holds open on Windows: the
+        // file itself may still be writable, so write it in place as before.
+        if (!['EACCES', 'EPERM', 'EROFS', 'EBUSY'].includes(error.code ?? ''))
+            throw error;
+        node_fs_1.default.writeFileSync(target, content, { encoding: 'utf8', ...(mode !== undefined ? { mode } : {}) });
+    }
+}
+
+
+/***/ }),
+
+/***/ 5288:
+/***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
+
+"use strict";
+
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.NOT_UTF8 = void 0;
+exports.writeRoot = writeRoot;
+exports.isUtf8 = isUtf8;
+exports.replaceWithBackup = replaceWithBackup;
+const fs_1 = __importDefault(__nccwpck_require__(9896));
+const os_1 = __importDefault(__nccwpck_require__(857));
+const path_1 = __importDefault(__nccwpck_require__(6928));
+const crypto_1 = __nccwpck_require__(6982);
+const replace_file_1 = __nccwpck_require__(8107);
+const write_confinement_1 = __nccwpck_require__(6726);
+/**
+ * Every existing file the CLI or this server rewrites is copied first, whatever the change is.
+ *
+ * The backup used to depend on removed-text.ts finding a loss, and two kinds of loss got past it
+ * (Codex review, 2026-12-24). What was removed is worth printing, but it must not decide whether the
+ * old file survives. The server had no backup at all: a save or a pull deleted text that no spec
+ * field holds, and nothing kept it (review of 2026-12-24).
+ */
+/**
+ * Copy the file, byte for byte, to ~/.pathmode/backups. A printed line is gone with the terminal, or
+ * never read when the pull runs on a schedule. Outside the repository, so it is never committed;
+ * readable only by its owner, like the rest of ~/.pathmode. Nothing deletes them.
+ *
+ * An agent's shell may be allowed to write only inside the repository. There the copy goes to
+ * `.pathmode/backups`, with a .gitignore of its own.
+ */
+function backUp(file, bytes, root) {
+    const folder = path_1.default.dirname(path_1.default.resolve(file));
+    const name = `${path_1.default.basename(folder).replace(/[^\w.-]+/g, '-') || 'root'}-${(0, crypto_1.createHash)('sha256').update(folder).digest('hex').slice(0, 8)}`;
+    try {
+        return copyTo(path_1.default.join(os_1.default.homedir(), '.pathmode', 'backups', name), file, bytes);
+    }
+    catch (error) {
+        const dir = path_1.default.join(root, '.pathmode', 'backups');
+        const ignore = path_1.default.join(dir, '.gitignore');
+        if ((0, write_confinement_1.writeEscapes)(ignore, root))
+            throw error;
+        fs_1.default.mkdirSync(dir, { recursive: true, mode: 0o700 });
+        if (!fs_1.default.existsSync(ignore))
+            fs_1.default.writeFileSync(ignore, '*\n');
+        return copyTo(dir, file, bytes);
+    }
+}
+function copyTo(dir, file, bytes) {
+    fs_1.default.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    for (let n = 0;; n++) {
+        const target = path_1.default.join(dir, `${stamp}${n ? `-${n}` : ''}-${path_1.default.basename(file)}`);
+        try {
+            fs_1.default.writeFileSync(target, bytes, { flag: 'wx', mode: 0o600 });
+            return target;
+        }
+        catch (error) {
+            if (error.code !== 'EEXIST')
+                throw error;
+        }
+    }
+}
+/**
+ * The repository `cwd` is in, or `cwd` itself. A command run in a package's folder may update a
+ * CLAUDE.md that links to the one at the top. No write follows a link out of the repository.
+ */
+function writeRoot(cwd) {
+    for (let folder = path_1.default.resolve(cwd);; folder = path_1.default.dirname(folder)) {
+        if (fs_1.default.existsSync(path_1.default.join(folder, '.git')))
+            return folder;
+        if (path_1.default.dirname(folder) === folder)
+            return cwd;
+    }
+}
+/** Text read as UTF-8 that is something else loses its letters when it is written back. */
+function isUtf8(bytes) {
+    try {
+        new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        return true;
+    }
+    catch {
+        return false;
+    }
+}
+exports.NOT_UTF8 = 'it is not UTF-8 text, and writing it back would damage its letters. Convert it to UTF-8, then run this again.';
+/** Write the file inside `root`. One that already has text is backed up first, or not touched. `whole`:
+ *  `content` takes nothing from the old file, so its encoding does not matter. */
+function replaceWithBackup(file, content, root, { whole = false } = {}) {
+    const name = path_1.default.basename(file);
+    const said = (error) => (error instanceof Error ? error.message : String(error));
+    const escape = (0, write_confinement_1.writeEscapes)(file, root);
+    if (escape)
+        return { ok: false, reason: `${name} was not written. ${escape}` };
+    let before;
+    try {
+        before = fs_1.default.readFileSync(file);
+    }
+    catch (error) {
+        if (error.code !== 'ENOENT')
+            return { ok: false, reason: `${name} was not changed, because it could not be read: ${said(error)}` };
+    }
+    let backup;
+    if (before) {
+        if (!whole && !isUtf8(before))
+            return { ok: false, reason: `${name} was not changed, because ${exports.NOT_UTF8}` };
+        if (before.equals(Buffer.from(content, 'utf8')))
+            return { ok: true };
+        try {
+            if (before.toString('utf8').trim())
+                backup = backUp(file, before, root);
+        }
+        catch (error) {
+            return { ok: false, reason: `${name} was not changed, because no backup could be saved: ${said(error)}` };
+        }
+    }
+    try {
+        (0, replace_file_1.replaceFile)(file, content, { root });
+        return { ok: true, backup };
+    }
+    catch (error) {
+        return { ok: false, reason: `${name} was not written: ${said(error)}` };
+    }
+}
+
+
+/***/ }),
+
+/***/ 6726:
+/***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
+
+"use strict";
+
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.writeEscapes = writeEscapes;
+const node_fs_1 = __importDefault(__nccwpck_require__(3024));
+const node_path_1 = __importDefault(__nccwpck_require__(6760));
+/**
+ * Why a write to `target` would land outside `root`, or null when it stays inside.
+ *
+ * Every write path is checked lexically first (no absolute path out, no `..`), and that is not
+ * enough: a write follows symbolic links. Reproduced 2026-09-25 against the built server:
+ * `repo/intent.md` linked to `outside/intent.md`, a save to the repository path passed the check
+ * and overwrote the file outside. A symlinked folder (`repo/intent -> /elsewhere`) does the same
+ * for every file under it.
+ *
+ * So the check is on the real path the write would reach:
+ *   - an existing target is resolved through every link, the file's own included;
+ *   - a target that does not exist yet is resolved through its nearest existing ancestor, so a
+ *     write that creates folders (the OpenSpec export) is held to where they would be created;
+ *   - a link that points nowhere is refused, because writing it creates a file wherever it points.
+ * A `folder` target (a change folder a write creates files under) may already exist; a `file`
+ * target may not be a folder.
+ *
+ * Inside the repository is not enough either (security audit 2026-12-23, S1-12): a committed link
+ * from a file Pathmode writes to `.git/hooks/post-commit` or `package.json` stays inside, and an
+ * ordinary save overwrote the hook, which the next commit ran. So nothing under a `.git` is ever
+ * written, linked or not, and a link as the file itself must lead to the same kind of file: one of
+ * the same name, or another agent instruction file (a CLAUDE.md linked to AGENTS.md is common).
+ *
+ * It narrows the window rather than closing it: a link swapped in between this check and the
+ * write is not caught. That is a local attacker racing the user's own agent, which this server
+ * does not defend against anywhere else either.
+ */
+function writeEscapes(target, root, kind = 'file') {
+    const realRoot = realOrSelf(root);
+    let real;
+    let stat = null;
+    try {
+        stat = node_fs_1.default.lstatSync(target);
+    }
+    catch {
+        stat = null;
+    }
+    if (stat) {
+        if (kind === 'file' && stat.isDirectory())
+            return `${target} is a folder, not a file.`;
+        try {
+            real = node_fs_1.default.realpathSync(target);
+        }
+        catch {
+            return `${target} is a symbolic link to something that does not exist; writing it would create a file wherever the link points.`;
+        }
+    }
+    else {
+        let existing = node_path_1.default.dirname(target);
+        const rest = [node_path_1.default.basename(target)];
+        while (!exists(existing) && node_path_1.default.dirname(existing) !== existing) {
+            rest.unshift(node_path_1.default.basename(existing));
+            existing = node_path_1.default.dirname(existing);
+        }
+        try {
+            real = node_path_1.default.join(node_fs_1.default.realpathSync(existing), ...rest);
+        }
+        catch {
+            return `${existing} is a symbolic link to something that does not exist.`;
+        }
+    }
+    const rel = node_path_1.default.relative(realRoot, real);
+    if (!rel || rel.startsWith('..') || node_path_1.default.isAbsolute(rel)) {
+        return `${target} resolves to ${real}, which is outside ${realRoot}. Pathmode writes only inside the repository and does not follow a symbolic link out of it.`;
+    }
+    // Any case: `.GIT` is the same folder on macOS and Windows.
+    if (rel.split(node_path_1.default.sep).some(part => part.toLowerCase() === '.git')) {
+        return `${target} resolves to ${real}, which belongs to Git. Pathmode never writes there.`;
+    }
+    if (kind === 'file' && stat?.isSymbolicLink() && !sameKindOfFile(target, real)) {
+        return `${target} is a symbolic link to a different file, ${real}. Replace the link with a regular file.`;
+    }
+    return null;
+}
+/** Pathmode writes its own section in these and keeps the rest. `.cursorrules` is not one of them: it is
+ *  replaced whole, so a link from it to AGENTS.md wiped AGENTS.md (review of 2026-12-24). */
+const AGENT_INSTRUCTION_FILES = new Set(['claude.md', 'agents.md', 'gemini.md']);
+function sameKindOfFile(link, real) {
+    const [from, to] = [link, real].map(p => node_path_1.default.basename(p).toLowerCase());
+    return from === to || (AGENT_INSTRUCTION_FILES.has(from) && AGENT_INSTRUCTION_FILES.has(to));
+}
+/** lstat, not exists: a dangling link is still an entry to resolve, not a missing folder. */
+function exists(p) {
+    try {
+        node_fs_1.default.lstatSync(p);
+        return true;
+    }
+    catch {
+        return false;
+    }
+}
+function realOrSelf(p) {
+    try {
+        return node_fs_1.default.realpathSync(p);
+    }
+    catch {
+        return node_path_1.default.resolve(p);
+    }
 }
 
 
@@ -16122,6 +23234,14 @@ function projectionOrMessage(change) {
 
 /***/ }),
 
+/***/ 6982:
+/***/ ((module) => {
+
+"use strict";
+module.exports = require("crypto");
+
+/***/ }),
+
 /***/ 9896:
 /***/ ((module) => {
 
@@ -16135,6 +23255,14 @@ module.exports = require("fs");
 
 "use strict";
 module.exports = require("node:child_process");
+
+/***/ }),
+
+/***/ 7598:
+/***/ ((module) => {
+
+"use strict";
+module.exports = require("node:crypto");
 
 /***/ }),
 
@@ -16191,6 +23319,14 @@ module.exports = require("path");
 
 "use strict";
 module.exports = require("readline");
+
+/***/ }),
+
+/***/ 9023:
+/***/ ((module) => {
+
+"use strict";
+module.exports = require("util");
 
 /***/ }),
 
@@ -40835,7 +47971,7 @@ var nl_js_1 = __nccwpck_require__(7380);
 Object.defineProperty(exports, "nl", ({ enumerable: true, get: function () { return __importDefault(nl_js_1).default; } }));
 var nn_js_1 = __nccwpck_require__(838);
 Object.defineProperty(exports, "nn", ({ enumerable: true, get: function () { return __importDefault(nn_js_1).default; } }));
-var no_js_1 = __nccwpck_require__(7604);
+var no_js_1 = __nccwpck_require__(5223);
 Object.defineProperty(exports, "no", ({ enumerable: true, get: function () { return __importDefault(no_js_1).default; } }));
 var ota_js_1 = __nccwpck_require__(3788);
 Object.defineProperty(exports, "ota", ({ enumerable: true, get: function () { return __importDefault(ota_js_1).default; } }));
@@ -42956,7 +50092,7 @@ module.exports = exports.default;
 
 /***/ }),
 
-/***/ 7604:
+/***/ 5223:
 /***/ (function(module, exports, __nccwpck_require__) {
 
 "use strict";
@@ -46830,7 +53966,7 @@ var __importStar = (this && this.__importStar) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.deepPartial = deepPartial;
-const visit_js_1 = __nccwpck_require__(5223);
+const visit_js_1 = __nccwpck_require__(7604);
 const schemas = __importStar(__nccwpck_require__(759));
 /** Returns a copy of the schema with every nested object's properties made optional. */
 function deepPartial(schema) {
@@ -48047,7 +55183,7 @@ Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.input = input;
 exports.output = output;
 const util_js_1 = __nccwpck_require__(1014);
-const visit_js_1 = __nccwpck_require__(5223);
+const visit_js_1 = __nccwpck_require__(7604);
 const schemas = __importStar(__nccwpck_require__(759));
 /** Appends a pipe's own checks to the side that replaces it, mirroring how `.check()` clones. */
 function withChecks(side, checks) {
@@ -54329,7 +61465,7 @@ var json_schema_processors_js_1 = __nccwpck_require__(5530);
 Object.defineProperty(exports, "toJSONSchema", ({ enumerable: true, get: function () { return json_schema_processors_js_1.toJSONSchema; } }));
 var json_schema_generator_js_1 = __nccwpck_require__(5812);
 Object.defineProperty(exports, "JSONSchemaGenerator", ({ enumerable: true, get: function () { return json_schema_generator_js_1.JSONSchemaGenerator; } }));
-exports.JSONSchema = __importStar(__nccwpck_require__(1792));
+exports.JSONSchema = __importStar(__nccwpck_require__(9411));
 
 // seal-cjs-exports
 (function () {
@@ -55420,7 +62556,7 @@ function toJSONSchema(input, params) {
 
 /***/ }),
 
-/***/ 1792:
+/***/ 9411:
 /***/ ((__unused_webpack_module, exports) => {
 
 "use strict";
@@ -60761,7 +67897,7 @@ exports.version = {
 
 /***/ }),
 
-/***/ 5223:
+/***/ 7604:
 /***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
 
 "use strict";
@@ -71482,7 +78618,7 @@ module.exports = /*#__PURE__*/JSON.parse('{"$schema":"http://json-schema.org/dra
 /***/ ((module) => {
 
 "use strict";
-module.exports = {"rE":"2.9.1"};
+module.exports = {"rE":"2.10.0"};
 
 /***/ })
 

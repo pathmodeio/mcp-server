@@ -1,5 +1,5 @@
 import { readGradedOutcomeTexts, readLocallyAnsweredChoices, readOpenChoiceOutcomeClaims, readOpenProductChoices, type ChoiceBackingBody } from '../../intentspec-format/briefChoices';
-import { standInHintFor } from '../../intentspec-format/standInHeadings';
+import { absentHintFor, readingWarnings } from '../../intentspec-format/unreadText';
 import {
     FI_ACTOR_RE, FI_ACTOR_STRUCT_RE, FI_CAPABILITY_RE, FI_CONSTRAINT_MARKER_RE, FI_GENERIC_TITLE_WORDS,
     FI_OUTCOME_MEASURABLE_RE, FI_OUTCOME_REFUSAL_CASE_RE, FI_OUTCOME_REFUSAL_RE, FI_OUTCOME_SUBJECTIVE_RE, FI_PROBLEM_RE,
@@ -143,7 +143,7 @@ const OUTCOME_WORD_AMOUNT_RE = new RegExp(
     `|\\bone\\s+(?:minute|hour|day|week|month|year)\\s+(?:before|after|in advance)\\b`,
     'i',
 );
-const OUTCOME_METRIC_RE = /\b(under|within|at least|no more than|fewer than|less than|more than|reach\w*|drop\w*|ris\w*|grow\w*|increas\w*|decreas\w*|reduc\w*|eliminat\w*|stays?\s+(under|below|above|within)|from\s+.+\s+to\s+|success rate|completion rate|conversion|retention|adoption|rate\b|score|benchmark|baseline|per\s+\w+|time[- ]to)\b/i;
+const OUTCOME_METRIC_RE = /\b(under|within|at least|no more than|fewer than|less than|more than|reach\w*|drop\w*|ris\w*|grow\w*|increas\w*|decreas\w*|reduc\w*|eliminat\w*|stays?\s+(under|below|above|within)|from\s.{1,200}?\sto\s|success rate|completion rate|conversion|retention|adoption|rate\b|score|benchmark|baseline|per\s+\w+|time[- ]to)\b/i;
 const OUTCOME_CAPABILITY_RE = /\b([a-z]+s?|they|anyone|everyone)\s+(can|could|sees?|views?|receives?|gets?|is able|are able|able to)\b/i;
 const OUTCOME_STATE_RE = /\b(no longer|without\s+\w+|is fully|are fully|displays?|shows?|appears?|visible|notified|confirmed|enabled|disabled|redirected|templated|automated|documented|exists?|persists?|never|always|produces?\s+no\b|results?\s+in\s+no\b|with\s+no\b|free of)\b/i;
 // Observable changes can describe a replacement, a filtered set or a user action.
@@ -181,7 +181,7 @@ export const READINESS_BLOCKER_DESCRIPTIONS: Record<string, string> = {
  * outcomes gate needs two messages. The threshold is unchanged.
  */
 export const READINESS_OUTCOMES_TOO_FEW_BLOCKER =
-    'Fewer than two outcomes. Name at least two, one per line or paragraph, so each can be checked on its own.';
+    'Fewer than two outcomes. Name at least two, one per list item, so each can be checked on its own.';
 
 /**
  * MIRROR of `OBJECTIVE_ABSENT_BLOCKER` in lib/intentReadiness.ts: "too vague" is a judgment about
@@ -416,6 +416,10 @@ export interface ReadinessSpecInput {
     context?: unknown;
     /** Stand-in headings the parser recorded (packages/intentspec-format/standInHeadings.ts). */
     standInHeadings?: unknown;
+    /** What the parser found that is not in effect, one sentence each (packages/intentspec-format/normalize.ts). */
+    notInEffect?: unknown;
+    /** Text the parser found in a list section that is not an item (packages/intentspec-format/unreadText.ts). */
+    unreadText?: unknown;
 }
 
 /**
@@ -482,6 +486,8 @@ export interface ReadinessVerdict {
      * the author should reword the claim before a person answers. MIRROR of lib/intentReadiness.ts.
      */
     choiceClaimWarnings: { question: string; text: string }[];
+    /** What the file says that is not in effect, one sentence each. Advisory. MIRROR of lib/intentReadiness.ts. */
+    readingWarnings: string[];
     /**
      * The one bit a handoff boundary acts on: `confirmedReady` AND no open product choice.
      * MIRROR of lib/intentReadiness.ts `ReviewReadiness.executionReady`; web, MCP server and
@@ -552,7 +558,7 @@ export function computeReadinessVerdict(spec: ReadinessSpecInput): ReadinessVerd
         // Only when it OVERRIDES the static message, so the common shape is untouched.
         const resolved = readinessBlockerFor(key, spec);
         const override = resolved && resolved !== READINESS_BLOCKER_DESCRIPTIONS[key] ? { blocker: resolved } : {};
-        const hint = standInHintFor(key, spec.standInHeadings);
+        const hint = absentHintFor(key, spec);
         detail[key] = signals[key]
             ? { state: 'pass', ...(text ? { extracted: text } : {}) }
             : text
@@ -580,6 +586,7 @@ export function computeReadinessVerdict(spec: ReadinessSpecInput): ReadinessVerd
         openProductChoices,
         locallyAnsweredChoices,
         choiceClaimWarnings,
+        readingWarnings: readingWarnings(spec, READINESS_GATE_ORDER.filter(k => detail[k].hint)),
         executionReady: confirmedReady && openProductChoices.length === 0,
     };
 }
@@ -662,16 +669,15 @@ export function formatReadinessFrontmatter(verdict: ReadinessVerdict): string {
  * Constraints, edge cases and verification get a hint too, but a plainer one. Their measured
  * misses were extraction failures, and the audit never measured their lexical recall, so the
  * copy states what was read and what is missing from it and stops there. It does not say the
- * check is probably wrong, because for these three there is no evidence that it is. They earn
- * a hint at all only because the parser now preserves prose: before that, an unread section
- * reached this code as `absent`, there was nothing extracted to quote, and the reader was told
- * it had written nothing.
+ * check is probably wrong, because for these three there is no evidence that it is. A section
+ * with text but no item has nothing extracted to quote: packages/intentspec-format/unreadText.ts
+ * names that text.
  */
 const UNCONFIRMED_HINT: Record<string, string> = {
     objective: 'Read this, but could not confirm an affected actor and a concrete problem in it. If it already names them, this check reads a fixed English and Finnish vocabulary and may be missing valid phrasing:',
     outcomes: 'Read these, but could not confirm an observable threshold in enough of them. If they are already observable, this check reads a fixed English and Finnish vocabulary and may be missing valid phrasing:',
     constraints: 'Read this, but could not confirm a hard limit in it. A constraint names something that must never happen:',
-    edgeCases: 'Read this, but no expected behavior was paired with it. Write the case as "situation: what should happen", one per line or paragraph:',
+    edgeCases: 'Read this, but no expected behavior was paired with it. Write the case as "situation: what should happen", one per list item:',
     verification: 'Read this, but could not confirm a check specific enough to run. A check names a command or a stated expected result:',
 };
 
@@ -767,7 +773,7 @@ export function formatReadinessVerdict(
                 lines.push(`    ↳ ${hint}`);
                 lines.push(`      "${truncateForQuote(d.extracted)}"`);
             }
-            // Nothing was read, but the file has a section standing in for this field.
+            // Nothing was read, but the file has text for this field that does not count.
             if (d?.state === 'absent' && d.hint) lines.push(`    ↳ ${d.hint}`);
         }
     }
@@ -782,6 +788,7 @@ export function formatReadinessVerdict(
         // Mode-neutral on purpose: keyless, the choices live in intent.md and there is no proposal review.
         lines.push('  A recommendation attached to an open choice is an assumption, not a requirement. A person answers or explicitly excludes each one before implementing.');
     }
+    for (const warning of verdict.readingWarnings ?? []) lines.push(`  ⚠ ${warning}`);
     lines.push('');
     lines.push(READINESS_GATE_ORDER.map(k => {
         const st = resolved(k);

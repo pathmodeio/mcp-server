@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { handoffRequest } from './adopt';
-import { intentFileProblem, parseFrontmatter, parseIntentMarkdown, sectionHeading, stripHtmlComments } from './local-reader';
+import { intentFileProblem, parseFrontmatter, parseIntentMarkdown } from './local-reader';
+import { headingOf, stripComments } from '../../intentspec-format/normalize';
 import { computeReadinessVerdict, normalizeAnchor } from './readiness';
 
 // Security audit 2026-12-23, S1-18: a 1 KB file of nested YAML aliases, or 200 KB of spaces in one
@@ -25,6 +26,10 @@ describe('a crafted file does not hang the server', () => {
         ['wrapped lines of an outcome', body('Outcomes', `- a\n${run(50_000, '  b\n')}`)],
         ['wrapped lines of a check', body('Verification', `- a\n${run(50_000, '  b\n')}`)],
         ['unpaired emphasis', body('Outcomes', `- ${run(66_000, '*a ')}`)],
+        ['starts of a range', body('Outcomes', `- ${run(80_000, 'from ')}`)],
+        ['open notes on a decision', body('Decisions & Ruled-Out Alternatives', `- ${run(10_000, '**a** (instead of: ')}${run(200_000, ')')}`)],
+        ['bold starts of a decision', body('Decisions & Ruled-Out Alternatives', `- ${run(6_000, '**a')}`)],
+        ['sections that are not read', `# T\n${run(12_000, '## constraints:\na\n## Constraints\nb\n')}`],
     ])('%s', (_, file) => {
         const started = Date.now();
         computeReadinessVerdict(parseIntentMarkdown(file) as never);
@@ -65,11 +70,12 @@ describe('the faster readers return what the regexes they replaced returned', ()
     it('headings, comments, emphasis, pairs and checks', () => {
         for (let i = 0; i < 20_000; i++) {
             const line = pick(['#', '##', '## ', ' ', '\t', 'a', '\r'], 1 + i % 7);
-            expect(sectionHeading(line), JSON.stringify(line)).toBe(/\r\s*\S/.test(line) ? sectionHeading(line) : line.match(/^##\s+(.+?)\s*$/)?.[1] ?? null);
+            const heading = headingOf(line);
+            const found = heading?.level === 2 && heading.text ? heading.text : null;
+            expect(found, JSON.stringify(line)).toBe(/\r\s*\S/.test(line) ? found : line.match(/^##\s+(.+?)\s*$/)?.[1].trim() || null);
 
             const html = pick(['<!--', '-->', '-', 'a', '\n', '<!-'], 1 + i % 9);
-            const closed = html.replace(/<!--[\s\S]*?-->/g, '');
-            expect(stripHtmlComments(html), html).toBe(closed.includes('<!--') ? closed.slice(0, closed.indexOf('<!--')) : closed);
+            expect(stripComments(html), html).toBe(html.replace(/<!--[\s\S]*?(?:-->|$)/g, ''));
 
             const marked = pick(['*', '**', '_', '__', 'a', 'b', ' '], 1 + i % 12);
             let previous: string, stripped = marked;

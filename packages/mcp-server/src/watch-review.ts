@@ -253,6 +253,13 @@ function line(kind: Exclude<WatchResult['kind'], 'blocked' | 'guest' | 'feedback
     }
 }
 
+/** What a pull that succeeded took out of the file. The person has to hear it, whatever comes next. */
+export function removalNote(pulled: Extract<PullResult, { kind: 'updated' | 'unchanged' }>): string {
+    return pulled.removedFrom?.length
+        ? ` Tell the person that the update removed text no spec field holds, from: ${pulled.removedFrom.join(', ')}.${pulled.backup ? ` The previous file is saved at ${pulled.backup}.` : ''}`
+        : '';
+}
+
 /**
  * What the listener says once the person has authorized, after bringing intent.md here to the
  * workspace body (.claude/plans/authorized-revision-reaches-worktree.md).
@@ -283,7 +290,7 @@ function afterAuthorization(
             };
         }
         if (isBuildable(hosted)) {
-            return { kind: 'authorized', line: line('authorized', { ...data, revision: hosted.repoBodyRevision ?? data.revision, synced: true }, command, keyless) };
+            return { kind: 'authorized', line: line('authorized', { ...data, revision: hosted.repoBodyRevision ?? data.revision, synced: true }, command, keyless) + removalNote(pulled) };
         }
         // Same body, still not buildable: the authorization rule says no for another reason (an
         // intake review pending, for one). Saying "the proposal changed" would be false.

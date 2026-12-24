@@ -101,7 +101,8 @@ describe('locateIntentFile', () => {
         expect(intent?.objective).toBe('Customers cannot check shipment status without phoning support.');
         const verdict = computeReadinessVerdict(intent!);
         expect(verdict.detail.objective?.state).not.toBe('absent');
-        expect(verdict.detail.outcomes?.state).not.toBe('absent');
+        // Its outcomes are a paragraph, which is quoted back rather than counted (SPEC.md section 5).
+        expect(verdict.detail.outcomes?.hint).toMatch(/^Not read in "## Proposed outcome", .*: "Customers see /);
         expect(verdict.detail.edgeCases?.state).toBe('absent');
         expect(verdict.ready).toBe(false);
     });

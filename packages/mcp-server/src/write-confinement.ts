@@ -67,7 +67,9 @@ export function writeEscapes(target: string, root: string, kind: 'file' | 'folde
     return null;
 }
 
-const AGENT_INSTRUCTION_FILES = new Set(['claude.md', 'agents.md', 'gemini.md', '.cursorrules']);
+/** Pathmode writes its own section in these and keeps the rest. `.cursorrules` is not one of them: it is
+ *  replaced whole, so a link from it to AGENTS.md wiped AGENTS.md (review of 2026-12-24). */
+const AGENT_INSTRUCTION_FILES = new Set(['claude.md', 'agents.md', 'gemini.md']);
 
 function sameKindOfFile(link: string, real: string): boolean {
     const [from, to] = [link, real].map(p => path.basename(p).toLowerCase());

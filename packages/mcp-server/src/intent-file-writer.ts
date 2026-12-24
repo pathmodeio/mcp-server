@@ -2,11 +2,12 @@ import { createHash } from 'crypto';
 import { isDeepStrictEqual } from 'util';
 import { canonicalRepoBodySnapshot } from '../../intentspec-format/repoBodySnapshot';
 import { readFrontmatterScope } from '../../intentspec-format/scope';
-import { carryAuthorContent } from './author-content';
+import { asWrittenNow, carryAuthorContent, type LostText } from './author-content';
 import { carryAuthorFrontmatter } from './author-frontmatter';
 import { formatIntentMd, renderConfirmationsSection, spliceConfirmationsSection, type IntentFields } from './intent-compiler';
 import { parseFrontmatter, parseIntentMarkdown, type LocalIntent } from './local-reader';
 import { computeReadinessVerdict, formatReadinessFrontmatter, type ReadinessVerdict } from './readiness';
+import { removedText, type RemovedText } from './removed-text';
 
 /**
  * The one intent.md writer that the save path and the pull share.
@@ -114,9 +115,13 @@ export interface RenderedIntentFile {
     /** Author text kept because no field holds it, and text dropped because a field now would. */
     kept: string[];
     dropped: string[];
+    /** Text in a field's section that no field held, and that this file does not have. */
+    lost: LostText[];
     /** Frontmatter keys kept, and keys the previous file held that this one does not. */
     keptFrontmatter: string[];
     removedFrontmatter: string[];
+    /** Evidence links taken off, because the item they pointed at is no longer told apart. */
+    unlinkedEvidence: string[];
     syncedBody?: string;
     syncedFields?: Record<string, string>;
 }
@@ -133,9 +138,29 @@ function scopeStaysInFrontmatter(input: RenderIntentFileInput): boolean {
     }
 }
 
+/**
+ * What this write takes out of the previous file even where no field changed: text the carrying code
+ * knows no place for. Found by writing the file's own fields back over it.
+ */
+export function quietLosses(input: RenderIntentFileInput, asFields: (intent: LocalIntent) => IntentFields): { removed: RemovedText[]; ticks: boolean } {
+    if (input.previous == null) return { removed: [], ticks: false };
+    const unticked = input.previous.replace(/^(\s*[-*+]\s+)\[[xX]\]/gm, '$1[ ]');
+    const written = renderIntentFile(input).content;
+    const previous = asWrittenNow(unticked, written);
+    const own = renderIntentFile({ ...input, fields: asFields(parseIntentMarkdown(previous)), previous, stampSyncedBody: false, confirmations: undefined }).content;
+    // The save can write a line again that the file held in a section not in effect.
+    const gone = new Set(removedText(previous, written).flatMap(({ section, lines }) => (lines.length ? lines : ['']).map(line => `${section}\u0000${line}`)));
+    const removed = removedText(previous, own)
+        .map(({ section, lines }) => ({ section, lines: lines.filter(line => gone.has(`${section}\u0000${line}`)), heading: !lines.length }))
+        .filter(({ section, lines, heading }) => lines.length || (heading && gone.has(`${section}\u0000`)))
+        .map(({ section, lines }) => ({ section, lines }));
+    return { removed, ticks: unticked !== input.previous };
+}
+
 export function renderIntentFile(input: RenderIntentFileInput): RenderedIntentFile {
     const verdict = computeReadinessVerdict(input.fields);
-    const fields = scopeStaysInFrontmatter(input) ? { ...input.fields, scope: undefined } : input.fields;
+    const scopeStays = scopeStaysInFrontmatter(input);
+    const fields = scopeStays ? { ...input.fields, scope: undefined } : input.fields;
     const render = (syncedBody?: string, syncedFields?: Record<string, string>) => {
         let content = formatIntentMd(
             { ...fields, id: input.id },
@@ -163,16 +188,20 @@ export function renderIntentFile(input: RenderIntentFileInput): RenderedIntentFi
         const prior = input.confirmations ?? (input.previous != null ? parseIntentMarkdown(input.previous).confirmations ?? [] : []);
         if (prior.length) content = spliceConfirmationsSection(content, renderConfirmationsSection(prior as never));
         const frontmatter = input.previous != null
-            ? carryAuthorFrontmatter(input.previous, content, input.keepAuthorFrontmatter === true)
-            : { content, carried: [], removed: [] };
+            ? carryAuthorFrontmatter(input.previous, content, input.keepAuthorFrontmatter === true, { clearsScope: input.fields.scope !== undefined && !readFrontmatterScope(input.fields.scope) })
+            : { content, carried: [], removed: [], unlinked: [] };
         content = frontmatter.content;
-        const keys = { keptFrontmatter: frontmatter.carried, removedFrontmatter: frontmatter.removed };
+        const keys = { keptFrontmatter: frontmatter.carried, removedFrontmatter: frontmatter.removed, unlinkedEvidence: frontmatter.unlinked };
         // Author text the spec has no field for survives the rewrite (author-content.ts).
         if (input.previous != null && input.keepAuthorContent !== false) {
-            const carried = carryAuthorContent(input.previous, content);
-            return { content: carried.content, kept: carried.carried, dropped: carried.dropped, ...keys };
+            const { carried, dropped, lost, content: withAuthor } = carryAuthorContent(input.previous, content, { keepInFields: input.keepAuthorFrontmatter === true });
+            // Carried text must never change what the file says. No known case does; if one turns up,
+            // the spec wins and the reply names what was left out.
+            return contentFingerprint(withAuthor) === contentFingerprint(content)
+                ? { content: withAuthor, kept: carried, dropped, lost, ...keys }
+                : { content, kept: [] as string[], dropped: [...dropped, ...carried], lost, ...keys };
         }
-        return { content, kept: [] as string[], dropped: [] as string[], ...keys };
+        return { content, kept: [] as string[], dropped: [] as string[], lost: [] as LostText[], ...keys };
     };
     if (!input.stampSyncedBody) return { ...render(), verdict };
     // The fingerprint reads neither `syncedBody` nor timestamps, so rendering once to measure and

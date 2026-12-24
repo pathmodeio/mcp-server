@@ -23,7 +23,7 @@ describe('implementation context with fenced code', () => {
         expect(spec.implementationContext).toBe(context);
         expect(spec.title).toBe('Cleanup');
         expect(spec.outcomes).toEqual(['Only ended allocations are released.']);
-        expect(spec.verification.manualChecks).toEqual(['Run the boundary check.']);
+        expect(spec.verification.checks).toEqual([{ kind: 'manual', description: 'Run the boundary check.' }]);
     });
 
     it('does not restore lost code on a later save: read, write and reread agree', () => {

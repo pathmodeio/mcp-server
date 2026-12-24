@@ -37,6 +37,7 @@
 import fs from 'fs';
 import path from 'path';
 import { openSpecChangeToSpec, OpenSpecChangeRef, OpenSpecProjection } from '../../../scripts/openspec-corpus/openspec-reader';
+import { hasVerificationContent } from '../../intentspec-format/verificationSection';
 import { parseIntentMarkdown } from './local-reader';
 
 /** The file the `pathmode-intent` schema's `product-intent` artifact generates. */
@@ -87,24 +88,11 @@ export function isProductReadError(r: OpenSpecProductResult): r is OpenSpecProdu
 }
 
 /**
- * Does a verification object hold anything?
- *
- * A deliberately tiny local predicate rather than `toVerificationChecks` from the intent
- * compiler: importing that pulled roughly a thousand generated lines of the compiler into the
- * published CLI bundle, and nothing here needs to normalize checks. The verification object
- * travels verbatim, so all this has to answer is "is there content".
- */
-function hasVerificationContent(v: unknown): boolean {
-    if (!v || typeof v !== 'object') return false;
-    const src = v as { checks?: unknown[]; manualChecks?: unknown[]; unitTests?: unknown[]; e2eTests?: unknown[] };
-    return Boolean(src.checks?.length || src.manualChecks?.length || src.unitTests?.length || src.e2eTests?.length);
-}
-
-/**
  * Does this parse carry any product judgment at all?
  *
  * Title alone does not count: `parseIntentMarkdown` defaults it to 'Untitled Intent', so a file
- * of pure comments would otherwise read as "recognized" and grade as five empty gates.
+ * of pure comments would otherwise read as "recognized" and grade as five empty gates. Text that was
+ * not read does count: the verdict quotes it, which helps more than saying the sections are missing.
  */
 function carriesJudgment(intent: ReturnType<typeof parseIntentMarkdown>): boolean {
     return Boolean(
@@ -112,7 +100,9 @@ function carriesJudgment(intent: ReturnType<typeof parseIntentMarkdown>): boolea
         (intent.outcomes || []).length ||
         (intent.constraints || []).length ||
         (intent.edgeCases || []).length ||
-        hasVerificationContent(intent.verification)
+        hasVerificationContent(intent.verification) ||
+        (intent.unreadText || []).length ||
+        (intent.notInEffect || []).length
     );
 }
 
@@ -140,7 +130,9 @@ function intentToProjection(intent: ReturnType<typeof parseIntentMarkdown>): Pat
     // Only set the key when the file actually carried one, so a spec with no Confirmations
     // section is indistinguishable from one that never had the concept.
     if (intent.confirmations?.length) spec.confirmations = intent.confirmations;
-    return spec;
+    // What the parser saw and did not read, so this preflight names it too.
+    const { standInHeadings, notInEffect, unreadText } = intent;
+    return Object.assign(spec, standInHeadings && { standInHeadings }, notInEffect && { notInEffect }, unreadText && { unreadText });
 }
 
 /**
@@ -190,12 +182,13 @@ export function readOpenSpecChangeForPathmode(
         `Product judgment read from ${CHANGE_LOCAL_INTENT_FILE}; proposal.md, design.md, spec deltas, and tasks.md were not merged into these fields.`,
     ];
     // Rule 4, said out loud rather than inferred from an empty verdict line.
+    const unread = new Set<string>((intent.unreadText || []).map(({ field }) => field));
     const blank = [
         !(intent.objective || '').trim() && 'objective',
-        !(intent.outcomes || []).length && 'outcomes',
-        !(intent.constraints || []).length && 'constraints',
-        !(intent.edgeCases || []).length && 'edge cases',
-        !hasVerificationContent(intent.verification) && 'verification',
+        !(intent.outcomes || []).length && !unread.has('outcomes') && 'outcomes',
+        !(intent.constraints || []).length && !unread.has('constraints') && 'constraints',
+        !(intent.edgeCases || []).length && !unread.has('edgeCases') && 'edge cases',
+        !hasVerificationContent(intent.verification) && !unread.has('verification') && 'verification',
     ].filter(Boolean) as string[];
     if (blank.length) {
         notes.push(`${CHANGE_LOCAL_INTENT_FILE} left ${blank.join(', ')} empty. These are reported as missing rather than filled in from proposal.md, because an unfinished product judgment is the thing worth seeing.`);

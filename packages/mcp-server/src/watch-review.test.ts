@@ -2,12 +2,18 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyReviewCommand, buildDeclaration, cliCommand, declareBuild, isWatchReviewCommand, listenCommand, restartCommand, runWatchReview, watchReview, watchRunMs } from './watch-review';
 import type { PullResult } from './revision-sync';
 import { readIntentMetaFromContent } from './local-reader';
 import { assessRevision } from './revision-sync';
 import { editOutcome, hosted, ID as SYNC_ID, moved, R2, syncedFile } from './revision-sync.fixture';
+
+// A pull saves the file it replaces under the home folder, which must not be the real one here.
+const testHome = fs.mkdtempSync(path.join(os.tmpdir(), 'pathmode-review-home-'));
+const realHome = process.env.HOME;
+beforeAll(() => { process.env.HOME = testHome; });
+afterAll(() => { process.env.HOME = realHome; fs.rmSync(testHome, { recursive: true, force: true }); });
 
 const INTENT_ID = '9c1e7a6b-5c4d-4e2a-8b4d-3f2a9c1e7a6b';
 const KEY = 'pm_live_secret_key_value';

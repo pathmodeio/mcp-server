@@ -19,7 +19,7 @@ const save = (previous: string, options: Record<string, unknown> = {}) => render
     fields: FIELDS as never, id: 'rt', version: 2, status: 'draft', created: '2026-01-01T00:00:00.000Z',
     previous, keepAuthorFrontmatter: true, ...options,
 });
-const file = (frontmatter: string) => `---\nid: rt\nstatus: draft\n${frontmatter}\n---\n# Filtered export\n\n## Outcomes\n- Old\n`;
+const file = (frontmatter: string) => `---\nid: rt\nstatus: draft\n${frontmatter}\n---\n# Filtered export\n\n## Outcomes\n- Export contains only filtered rows\n- User sees a file\n`;
 const dataOf = (content: string) => parseFrontmatter(content).data;
 
 describe('frontmatter a local save keeps', () => {
@@ -43,6 +43,33 @@ describe('frontmatter a local save keeps', () => {
         expect(result.keptFrontmatter).toEqual(['x-team', 'strategicAlignment', 'evidence', 'x-notes']);
         expect(result.removedFrontmatter).toEqual([]);
         expect(dataOf(result.content)).toMatchObject({ 'x-team': 'payments', version: 2 });
+    });
+
+    it('moves an evidence link with its item, and unlinks it when the item is gone', () => {
+        const linked = file('evidence:\n  - type: friction\n    excerpt: "Ticket 4421"\n    anchors: ["outcome:0"]');
+        const at = (outcomes: string[]) => {
+            const result = save(linked, { fields: { ...FIELDS, outcomes } });
+            return { anchors: (dataOf(result.content).evidence as { anchors?: string[] }[])[0].anchors, unlinked: result.unlinkedEvidence };
+        };
+        expect(at(['User sees a file', 'Export contains only filtered rows'])).toEqual({ anchors: ['outcome:1'], unlinked: [] });
+        expect(at(['User sees a file'])).toEqual({ anchors: undefined, unlinked: ['"Ticket 4421" (was outcome:0)'] });
+    });
+
+    it('keeps a userGoal in the words of the title, and unlinks evidence from one it removes', () => {
+        const goal = (said: string) => save(file(`userGoal: ${said}\nevidence:\n  - {type: quote, excerpt: Asked twice, anchors: [userGoal]}`));
+        const same = goal('Filtered export');
+        expect(dataOf(same.content)).toMatchObject({ userGoal: 'Filtered export', evidence: [{ anchors: ['userGoal'] }] });
+        expect([same.removedFrontmatter, same.unlinkedEvidence]).toEqual([[], []]);
+        const other = goal('Export faster');
+        expect(dataOf(other.content).userGoal).toBeUndefined();
+        expect((dataOf(other.content).evidence as { anchors?: string[] }[])[0].anchors).toBeUndefined();
+        expect([other.removedFrontmatter, other.unlinkedEvidence]).toEqual([['userGoal'], ['"Asked twice" (was userGoal)']]);
+    });
+
+    it('names edge-case ids, which the section has no place for', () => {
+        const edgeCases = [{ scenario: 'No rows', expectedBehavior: 'Say so' }];
+        const result = save(file('edgeCases:\n  - {id: ec-1, scenario: No rows, expectedBehavior: Say so}'), { fields: { ...FIELDS, edgeCases } });
+        expect(result.removedFrontmatter).toEqual(['edgeCases, id: ec-1']);
     });
 
     it('does not change what the reader gets, and a second save changes nothing', () => {
@@ -89,6 +116,16 @@ describe('frontmatter a save must not bring back', () => {
         const scoped = save(previous, { fields: { ...FIELDS, scope: { outOfScope: ['Billing'] } } });
         expect(scoped.removedFrontmatter).toEqual(['userGoal', 'scope']);
         expect(parseIntentMarkdown(scoped.content).title).toBe(FIELDS.title);
+        // Sent empty, the scope is gone. Left out, it stayed above.
+        const cleared = save(previous, { fields: { ...FIELDS, scope: { inScope: [], outOfScope: [] } } });
+        expect(cleared.removedFrontmatter).toEqual(['userGoal', 'scope']);
+        expect(parseIntentMarkdown(cleared.content).scope).toBeUndefined();
+    });
+
+    it('names a comment inside a key it had to rewrite', () => {
+        const evidence = 'edgeCases: []\nevidence:\n  # why this quote\n  - type: quote\n    excerpt: Too slow\n    anchors: [objective, "edgeCase:3"]';
+        const result = save(file(evidence));
+        expect(result.content.includes('# why this quote') || result.removedFrontmatter.includes('# why this quote')).toBe(true);
     });
 
     it('a connected save removes unreviewed keys and names them', () => {
@@ -98,16 +135,16 @@ describe('frontmatter a save must not bring back', () => {
     });
 
     it('carries nothing from frontmatter it cannot parse', () => {
-        expect(carryAuthorFrontmatter('---\na: [\n---\n', '---\nid: rt\n---\n', true)).toEqual({ content: '---\nid: rt\n---\n', carried: [], removed: [] });
+        expect(carryAuthorFrontmatter('---\na: [\n---\n', '---\nid: rt\n---\n', true)).toEqual({ content: '---\nid: rt\n---\n', carried: [], removed: [], unlinked: [] });
     });
 });
 
 describe('an explicit empty list', () => {
     it('stays while the save has nothing for that field', () => {
-        const result = save(file('edgeCases: []\nhealthMetrics: []\nproblemSeverity: high'));
-        expect(result.keptFrontmatter).toEqual(['edgeCases', 'healthMetrics', 'problemSeverity']);
-        expect(dataOf(result.content)).toMatchObject({ edgeCases: [], healthMetrics: [], problemSeverity: 'high' });
-        expect(save(result.content).keptFrontmatter).toEqual(['edgeCases', 'healthMetrics', 'problemSeverity']);
+        const result = save(file('edgeCases: []\nhealthMetrics: []\nverification: []\nproblemSeverity: high'));
+        expect(result.keptFrontmatter).toEqual(['edgeCases', 'healthMetrics', 'verification', 'problemSeverity']);
+        expect(dataOf(result.content)).toMatchObject({ edgeCases: [], healthMetrics: [], verification: [], problemSeverity: 'high' });
+        expect(save(result.content).keptFrontmatter).toEqual(['edgeCases', 'healthMetrics', 'verification', 'problemSeverity']);
     });
 
     it('goes once the save fills the field', () => {

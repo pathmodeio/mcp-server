@@ -71,7 +71,9 @@ The full run, including every tool call, is in
 - **Preflight** checks readiness: a specific title, an objective with an actor and a concrete
   problem, observable outcomes, a hard constraint, an edge case with its expected behavior, a
   runnable check, and no open product choice. It reads text against a fixed vocabulary; it cannot
-  tell you the decision is right.
+  tell you the decision is right. Outcomes, constraints, edge cases and checks are list items that
+  start with `-` or `*`, as IntentSpec defines them. Preflight quotes other text in those sections,
+  such as a paragraph or a numbered list, as not read.
 - **A person decides** each open choice. Until then a recommendation is an assumption, not a
   requirement. Without a workspace, `answer_product_choice` records each explicit answer in
   `intent.md`, quoted and marked answered locally (unverified). With a connected workspace, the
@@ -579,7 +581,7 @@ and a proposed correction (`propose_spec_change`) waits for a signed-in person t
 The Markdown reader accepts `## Problem`, then `## Why`, as aliases for `## Objective` and
 `## Proposed outcome` as an alias for `## Outcomes`, including files without YAML
 frontmatter. The first heading present wins, so a canonical section takes precedence
-and aliases never merge (IntentSpec SPEC.md section 2).
+and aliases never merge (IntentSpec SPEC.md section 5).
 These aliases preserve the author's text; they do not relax readiness requirements.
 `## What` is not an alias, because it usually states the solution rather than an
 observable result. When outcomes are missing and the file has a `## What` section, the
@@ -648,14 +650,20 @@ Antigravity does, never uses that folder. Preflight and the three tools ask for 
 ### What a save keeps
 
 A save rewrites the file in Pathmode's format and keeps what no IntentSpec field holds: the text
-under the title (an Author/Status line) and sections such as `## Affected users and systems` or
-`## Open questions` stay, verbatim, and the save lists them. Ownership is never inferred from
+beside the title (an Author/Status line) and sections such as `## Affected users and systems` or
+`## Open questions` stay, verbatim, and the save lists them. In a local file, so do frontmatter keys
+and comments of your own, and text in a list section that is not a list item. What a save removes is
+named in its reply, and the previous file is saved under `~/.pathmode/backups` whatever the change
+(`.pathmode/backups` in the repository when the home folder takes no files). Ownership is never inferred from
 where a section sits or what it is called. Instead, headings inside field text are nested under
 the field's section (`## Where the contracts live` inside Implementation Context is written as
 `### Where the contracts live`, deeper headings shifted with it, fenced code and comments left
 alone), so every other `##` section is the author's. A file written before this keeps such a
-sub-heading as a `##` section; the next save keeps it once and lists it. Custom frontmatter keys
-are not kept.
+sub-heading as a `##` section; the next save keeps it once and lists it.
+
+In a connected file, frontmatter and text in a list section that the workspace does not hold are text
+no reviewer saw, so a save takes them out and names them. A `pull` never does that on its own: when
+somebody typed text where no field reads it, it changes nothing and says where the text is.
 
 Nesting changes the text a reader gets back from the file. It does not change the revision a
 reviewer authorized, which is computed from the stored fields, but an agent that parses the file

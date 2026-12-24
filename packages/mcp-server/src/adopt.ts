@@ -15,6 +15,7 @@ import { clientHeaders } from './client-identity';
 import { callCommand, cliCommand, shellArg } from './cli-command';
 import { browserTabHandoff, guestQuestionHandoff, handoffMessages } from './handoff-messages';
 import { bodyFingerprint, contentFingerprint, fieldFingerprints } from './intent-file-writer';
+import { readingWarnings } from '../../intentspec-format/unreadText';
 
 const CODE_RE = /^pm_adopt_[A-Za-z0-9_-]{32}$/;
 
@@ -247,6 +248,9 @@ export async function runAdopt(argv = process.argv): Promise<void> {
     console.log('Pathmode repo adoption');
     console.log('──────────────────────');
     console.log(`  ✓ Read ${listRelative(process.cwd(), [filePath])} — ${intent.title}`);
+    // Only fields are uploaded, so say now what the workspace will not get.
+    const notUploaded = readingWarnings(intent, []);
+    if (notUploaded.length) console.log(['  ⚠ This text is in no spec field, so it is not uploaded:', ...notUploaded].join('\n    - '));
     process.stdout.write('  Connecting…');
 
     const origin = apiOrigin(argv);

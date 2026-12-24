@@ -155,7 +155,7 @@ else, it exits `2` and names the command to run. Preflight never modifies the so
 
 ### `validate [file]`
 
-Validates the YAML frontmatter of a markdown file against the [IntentSpec schema](https://intentspec.org/schema.json). Exits `0` when valid and `1` when not, printing each failed field, so it works as a CI gate.
+Validates an `intent.md` against [IntentSpec](https://intentspec.org/spec): its frontmatter and its `##` sections together, as one document. It reads Markdown in both of the forms the standard defines, and does not read JSON files. Exits `0` when valid and `1` when not, printing each failed field, so it works as a CI gate.
 
 ```bash
 pathmode validate                 # defaults to intent.md
@@ -164,9 +164,9 @@ pathmode validate specs/login.md
 
 Required fields are `id`, `status`, `objective`, and `outcomes`. `status` must be one of `draft`, `validated`, `approved`, `shipped`, or `verified`. See the [full standard](https://intentspec.org/spec) for the optional fields.
 
-Files are checked against IntentSpec v1.2, the same rules as the GitHub Action: at least one outcome, well-formed `evidence`, `scope` and `verification`, and evidence anchors that point at an item that exists.
+Files are checked against IntentSpec v1.3, the same rules as the GitHub Action: at least one outcome, well-formed `evidence`, `scope` and `verification`, and evidence anchors that point at an item that exists.
 
-A frontmatter field IntentSpec does not define gets a warning, with a suggestion when it looks like a typo. Warnings do not change the exit code.
+A frontmatter field IntentSpec does not define gets a warning, with a suggestion when it looks like a typo. So does a `## Scope` section that differs from the frontmatter `scope`, which is the one in effect. Warnings do not change the exit code.
 
 ### `login`
 
@@ -196,6 +196,9 @@ pathmode init --intent abc-123    # use a specific intent
 |---|---|
 | `--intent <id>` | Use a specific intent instead of the current approved one |
 | `--dry-run` | Print what would be written and exit |
+| `--discard-local` | Replace `intent.md` even if text only it holds is lost |
+
+If `intent.md` already exists, see [How intent.md is updated](#how-intentmd-is-updated).
 
 ### `pull`
 
@@ -211,6 +214,7 @@ pathmode pull --only agents-md
 |---|---|
 | `--intent <id>` | Pull a specific intent |
 | `--only <files>` | Comma-separated subset of `claude-md`, `agents-md`, `cursorrules`, `intent-md` |
+| `--discard-local` | Replace `intent.md` even if text only it holds is lost |
 
 `AGENTS.md` is opt-in. It carries the same context as `CLAUDE.md`, so syncing it by default would only duplicate that file. Request it with `--only agents-md` if you use OpenAI Codex or Grok Build.
 
@@ -256,7 +260,28 @@ pathmode status --filter approved
 
 Warnings about your workspace sit in a block just above the section and are replaced with it. If nothing but the generated time has changed, the file is left alone.
 
-If the markers are absent the section is appended. `.cursorrules` and `intent.md` are fully replaced on every sync.
+If the markers are absent the section is appended. `.cursorrules` is fully replaced when it changes. Before `init` or `pull` changes any file that already exists, it saves a copy under `~/.pathmode/backups` and prints where. If the home folder takes no files, the copy goes to `.pathmode/backups` in the repository, which Git ignores. A `.cursorrules` that is a link to `AGENTS.md`, `CLAUDE.md` or `GEMINI.md` is skipped. If one file cannot be written, the others still are, and the command names it and exits with code 1.
+
+## How intent.md is updated
+
+When `intent.md` already holds the intent you are pulling, `init` and `pull` take the spec fields from the workspace and keep the rest: text under the title, sections of your own such as `## Open questions`, and frontmatter keys of your own such as `x-team`. Every line that is no longer in the file is printed. Whatever the change, the previous file is saved under `~/.pathmode/backups`, outside your repository:
+
+```text
+✅ Updated: intent.md
+Kept, because the workspace has no field for it: x-team, Open questions.
+No longer in intent.md:
+  Outcomes
+    - [ ] An outcome typed by hand
+The previous intent.md is saved at /Users/you/.pathmode/backups/my-app-1f3a9c20/2026-12-24T15-04-05-000Z-intent.md
+```
+
+To get it back, copy that file over `intent.md`. Pathmode never deletes these copies. On a CI runner they go away with the machine, so there the copy in Git is the one to rely on.
+
+Evidence in the frontmatter points at items by position (`outcome:0`). When the workspace reorders the items, the link follows the text it pointed at. If no single item has that text any more, or the field is gone, the evidence stays, the link is taken off, and the command says so.
+
+For a spec an agent proposed, frontmatter keys and confirmations the workspace does not hold are removed and listed, because no reviewer saw them.
+
+When `intent.md` holds something else, it is replaced only if the workspace's own copy of that intent has everything in it. Otherwise the command stops with exit code 1, writes no file, and says what would be lost. This covers a file with no `id`, a different intent with local edits, and frontmatter that cannot be read. `--discard-local` replaces the file anyway, after saving the same backup.
 
 ## Using it in CI
 

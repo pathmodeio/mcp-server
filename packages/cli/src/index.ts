@@ -24,7 +24,7 @@ import { PathmodeClient, loadConfig, type PathmodeConfig } from './api-client';
 import { verifyAndSaveLogin } from './login';
 import { resolveAnchorErrors } from '../../intentspec-format/anchors';
 import { unknownFieldWarnings } from '../../intentspec-format/unknownFields';
-import { normalizeIntentMd } from './normalize';
+import { hasFrontmatter, NO_FRONTMATTER, readDocument } from '../../intentspec-format/readDocument';
 
 const program = new Command();
 
@@ -59,10 +59,10 @@ const validateIntent = async (file: string) => {
     try {
         const content = fs.readFileSync(filePath, 'utf-8');
         // Validation applies to the normalized model, not the file, as in the GitHub Action.
-        const normalized = normalizeIntentMd(content);
+        const normalized = readDocument(content);
         if (!normalized.ok) {
             console.error(chalk.red(`\u274C Invalid IntentSpec: ${file}`));
-            console.error(chalk.yellow(`- ${normalized.error}`));
+            console.error(chalk.yellow(`- ${normalized.error}${normalized.line ? ` (line ${normalized.line})` : ''}`));
             process.exit(1);
         }
         const data = normalized.doc;
@@ -72,8 +72,8 @@ const validateIntent = async (file: string) => {
         const validate = ajv.compile(schema);
         const valid = validate(data);
 
-        // Warnings only: an unknown field never changes the verdict or the exit code.
-        for (const warning of unknownFieldWarnings(data)) {
+        // Warnings only: they never change the verdict or the exit code.
+        for (const warning of [...unknownFieldWarnings(data), ...normalized.warnings]) {
             console.warn(chalk.yellow(`\u26A0 ${warning}`));
         }
 
@@ -88,6 +88,7 @@ const validateIntent = async (file: string) => {
                 console.error(chalk.yellow(`- ${errorPath} ${err.message}`));
             });
             anchorErrors.forEach(error => console.error(chalk.yellow(`- ${error}`)));
+            if (!valid && !hasFrontmatter(content)) console.error(chalk.yellow(`- ${NO_FRONTMATTER}`));
             process.exit(1);
         }
     } catch (error) {
@@ -122,6 +123,8 @@ import { computeReadinessVerdict, formatReadinessVerdict } from '../../mcp-serve
 // commands run against repositories the user does not control. See local-reader.ts.
 import { parseIntentMarkdown, parseFrontmatter } from '../../mcp-server/src/local-reader';
 import { listRelative, locateIntentFile, otherMarkdownHint } from '../../mcp-server/src/intent-file-location';
+import { describePlan, planIntentFile, writeIntentFile, type IntentFilePlan } from './intent-file';
+import { replaceWithBackup, writeRoot } from '../../mcp-server/src/replace-with-backup';
 import { mergePathmodeSection } from '../../mcp-server/src/pathmode-section';
 import { detectOpenSpec } from '../../../scripts/openspec-corpus/openspec-reader';
 import { readOpenSpecChangeForPathmode, isProductReadError } from '../../mcp-server/src/openspec-product-reader';
@@ -312,6 +315,7 @@ program
     .command('init')
     .description('Initialize project with Pathmode intent files (CLAUDE.md section, .cursorrules, intent.md)')
     .option('--intent <id>', 'Specific intent ID to use')
+    .option('--discard-local', 'Replace intent.md with the workspace version even if text only it holds is lost')
     .option('--dry-run', 'Show what would be written without creating files')
     .action(async (options) => {
         console.log(chalk.cyan('\n\ud83d\ude80 Pathmode Init\n'));
@@ -334,6 +338,10 @@ program
             ]);
 
             const cwd = process.cwd();
+            const intentPath = path.join(cwd, 'intent.md');
+            const plan = await planIntentFile({
+                file: intentPath, exported: intentMd, discardLocal: options.discardLocal, exportIntent: id => client.exportIntentMd(id),
+            });
 
             if (options.dryRun) {
                 console.log(chalk.yellow('\n--- DRY RUN ---\n'));
@@ -341,25 +349,23 @@ program
                 console.log(chalk.gray(claudeMd.substring(0, 200) + '...\n'));
                 console.log(chalk.white('Would write .cursorrules:'));
                 console.log(chalk.gray(cursorRules.substring(0, 200) + '...\n'));
-                console.log(chalk.white('Would write intent.md:'));
-                console.log(chalk.gray(intentMd.substring(0, 200) + '...\n'));
+                if (plan.kind === 'refused') {
+                    console.log(chalk.yellow('Would stop without writing any file:'));
+                    printPlan(plan);
+                    process.exit(1);
+                }
+                console.log(chalk.white(plan.kind === 'unchanged' ? 'intent.md is already up to date.' : 'Would write intent.md:'));
+                if (plan.kind !== 'unchanged') console.log(chalk.gray(plan.content.substring(0, 200) + '...\n'));
+                printPlan(plan);
                 return;
             }
 
-            // Write intent.md
-            const intentPath = path.join(cwd, 'intent.md');
-            fs.writeFileSync(intentPath, intentMd);
-            console.log(chalk.green(`\u2705 Written: ${intentPath}`));
+            applyIntentPlan(intentPath, plan, writeRoot(cwd));
 
-            // Write .cursorrules
-            const cursorPath = path.join(cwd, '.cursorrules');
-            fs.writeFileSync(cursorPath, cursorRules);
-            console.log(chalk.green(`\u2705 Written: ${cursorPath}`));
-
-            // Write or update CLAUDE.md
-            const claudePath = path.join(cwd, 'CLAUDE.md');
-            writePathmodeSection(claudePath, claudeMd);
-            console.log(chalk.green(`\u2705 Written: ${claudePath}`));
+            const rest = eachFile();
+            await rest.write('.cursorrules', 'Written', () => writeCursorRules(path.join(cwd, '.cursorrules'), cursorRules));
+            await rest.write('CLAUDE.md', 'Written', () => writePathmodeSection(path.join(cwd, 'CLAUDE.md'), claudeMd));
+            rest.finish();
 
             console.log(chalk.cyan('\n\u2728 Project initialized with Pathmode intent context!'));
             console.log(chalk.gray('Run `pathmode pull` to update these files later.'));
@@ -378,6 +384,7 @@ program
     .description('Pull latest intent data from Pathmode and update local files')
     .option('--intent <id>', 'Specific intent ID to pull')
     .option('--only <files>', 'Only update specific files (claude-md,agents-md,cursorrules,intent-md)', '')
+    .option('--discard-local', 'Replace intent.md with the workspace version even if text only it holds is lost')
     .action(async (options) => {
         console.log(chalk.cyan('\n\u2b07\ufe0f  Pathmode Pull\n'));
 
@@ -394,12 +401,30 @@ program
         try {
             const shouldUpdate = (file: string) => onlyFiles.length === 0 || onlyFiles.includes(file);
 
+            // First, so a pull that must not touch intent.md does not leave the other files describing
+            // a different intent. An export the workspace refuses is reported in its turn
+            // below, after the files that can still be updated, as before.
+            const intentPath = path.join(cwd, 'intent.md');
+            let plan: IntentFilePlan | undefined;
+            let exportError: unknown;
+            if (shouldUpdate('intent-md')) {
+                console.log(chalk.gray('Pulling intent.md...'));
+                try {
+                    const exported = await client.exportIntentMd(options.intent);
+                    plan = await planIntentFile({
+                        file: intentPath, exported, discardLocal: options.discardLocal, exportIntent: id => client.exportIntentMd(id),
+                    });
+                } catch (e) {
+                    exportError = e;
+                }
+                // Written before the other files too: if it fails, none of them has changed.
+                if (plan) applyIntentPlan(intentPath, plan, writeRoot(cwd));
+            }
+
+            const rest = eachFile();
             if (shouldUpdate('claude-md')) {
                 console.log(chalk.gray('Pulling CLAUDE.md content...'));
-                const claudeMd = await client.exportClaudeMd();
-                const claudePath = path.join(cwd, 'CLAUDE.md');
-                const changed = writePathmodeSection(claudePath, claudeMd);
-                console.log(chalk.green(`\u2705 ${changed ? 'Updated' : 'Already up to date'}: CLAUDE.md`));
+                await rest.write('CLAUDE.md', 'Updated', async () => writePathmodeSection(path.join(cwd, 'CLAUDE.md'), await client.exportClaudeMd()));
             }
 
             // AGENTS.md is opt-in (Codex / Grok Build). It carries the same
@@ -408,25 +433,16 @@ program
             // via --only agents-md.
             if (onlyFiles.includes('agents-md')) {
                 console.log(chalk.gray('Pulling AGENTS.md content...'));
-                const agentsMd = await client.exportAgentsMd();
-                const agentsPath = path.join(cwd, 'AGENTS.md');
-                const changed = writePathmodeSection(agentsPath, agentsMd);
-                console.log(chalk.green(`\u2705 ${changed ? 'Updated' : 'Already up to date'}: AGENTS.md`));
+                await rest.write('AGENTS.md', 'Updated', async () => writePathmodeSection(path.join(cwd, 'AGENTS.md'), await client.exportAgentsMd()));
             }
 
             if (shouldUpdate('cursorrules')) {
                 console.log(chalk.gray('Pulling .cursorrules...'));
-                const cursorRules = await client.exportCursorRules(options.intent);
-                fs.writeFileSync(path.join(cwd, '.cursorrules'), cursorRules);
-                console.log(chalk.green(`\u2705 Updated: .cursorrules`));
+                await rest.write('.cursorrules', 'Updated', async () => writeCursorRules(path.join(cwd, '.cursorrules'), await client.exportCursorRules(options.intent)));
             }
 
-            if (shouldUpdate('intent-md')) {
-                console.log(chalk.gray('Pulling intent.md...'));
-                const intentMd = await client.exportIntentMd(options.intent);
-                fs.writeFileSync(path.join(cwd, 'intent.md'), intentMd);
-                console.log(chalk.green(`\u2705 Updated: intent.md`));
-            }
+            if (exportError) rest.failed('intent.md', exportError);
+            rest.finish();
 
             console.log(chalk.cyan('\n\u2728 Local files synced with Pathmode!'));
         } catch (e: any) {
@@ -560,8 +576,70 @@ function writePathmodeSection(filePath: string, pathmodeContent: string): boolea
     const existing = fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf-8') : '';
     const merged = mergePathmodeSection(existing, pathmodeContent);
     if (merged.action === 'unchanged') return false;
-    fs.writeFileSync(filePath, merged.content);
+    writeWithBackup(filePath, merged.content);
     return true;
+}
+
+/** One file that cannot be written must not leave the ones after it out without a word. */
+function eachFile() {
+    const problems: string[] = [];
+    const failed = (name: string, error: unknown) => {
+        problems.push(name);
+        const why = error instanceof Error ? error.message : String(error);
+        console.error(chalk.red(why.startsWith(name) ? why : `${name}: ${why}`));
+    };
+    return {
+        failed,
+        /** `update` returns whether it changed the file, or why it left it alone. */
+        async write(name: string, done: string, update: () => boolean | string | Promise<boolean | string>): Promise<void> {
+            try {
+                const result = await update();
+                console.log(typeof result === 'string' ? chalk.yellow(`Skipped: ${name}. ${result}`) : chalk.green(`\u2705 ${result ? done : 'Already up to date'}: ${name}`));
+            } catch (error) { failed(name, error); }
+        },
+        finish(): void {
+            if (problems.length) throw new Error(`not updated: ${problems.join(', ')}.`);
+        },
+    };
+}
+
+/** .cursorrules is Pathmode's whole file. Returns false when only the generated time differs. */
+function writeCursorRules(filePath: string, rules: string): boolean | string {
+    // A link to CLAUDE.md or AGENTS.md is a common setup, and that file has a Pathmode section of its own.
+    if (fs.lstatSync(filePath, { throwIfNoEntry: false })?.isSymbolicLink() && fs.existsSync(filePath)) {
+        const target = path.basename(fs.realpathSync(filePath));
+        if (/^(?:claude|agents|gemini)\.md$/i.test(target)) return `It is a link to ${target}, and replacing that file whole would remove your own text.`;
+    }
+    const withoutTime = (text: string) => text.replace(/^# Generated at .*$/m, '');
+    if (fs.existsSync(filePath) && withoutTime(fs.readFileSync(filePath, 'utf-8')) === withoutTime(rules)) return false;
+    writeWithBackup(filePath, rules);
+    return true;
+}
+
+function writeWithBackup(filePath: string, content: string): void {
+    const result = replaceWithBackup(filePath, content, writeRoot(process.cwd()));
+    if (!result.ok) throw new Error(result.reason);
+    if (result.backup) console.log(chalk.yellow(`The previous ${path.basename(filePath)} is saved at ${result.backup}`));
+}
+
+function printPlan(plan: IntentFilePlan): void {
+    for (const line of describePlan(plan)) console.log(chalk.yellow(line));
+}
+
+function stopForIntentFile(plan: IntentFilePlan): never {
+    console.error(chalk.red('\nNothing was changed.'));
+    for (const line of describePlan(plan)) console.error(chalk.yellow(line));
+    process.exit(1);
+}
+
+/** Write intent.md as planned and say what was kept and removed (intent-file.ts). */
+function applyIntentPlan(file: string, plan: IntentFilePlan, root: string): void {
+    if (plan.kind === 'refused') stopForIntentFile(plan);
+    const result = writeIntentFile(file, plan, root);
+    if (!result.ok) throw new Error(result.reason);
+    console.log(chalk.green(`\u2705 ${plan.kind === 'create' ? 'Written' : plan.kind === 'unchanged' ? 'Already up to date' : 'Updated'}: intent.md`));
+    printPlan(plan);
+    if (result.backup) console.log(chalk.yellow(`The previous intent.md is saved at ${result.backup}`));
 }
 
 /**

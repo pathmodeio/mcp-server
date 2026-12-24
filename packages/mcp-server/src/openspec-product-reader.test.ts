@@ -16,6 +16,7 @@ import path from 'path';
 import { openSpecChangeToSpec } from '../../../scripts/openspec-corpus/openspec-reader';
 import { readOpenSpecChangeForPathmode, isProductReadError, CHANGE_LOCAL_INTENT_FILE } from './openspec-product-reader';
 import { importOpenSpecChange } from './openspec-import';
+import { computeReadinessVerdict } from './readiness';
 
 let dir: string;
 
@@ -168,6 +169,17 @@ describe('an intent.md that cannot be read is an error, never a silent fallback'
         expect(read.error).toMatch(/no product judgment/i);
         expect(read.error).toMatch(/## Objective/);
         expect(read.error).toMatch(/Renaming a heading/);
+    });
+
+    it('grades sections whose text it did not read, and does not call them empty', () => {
+        write('proposal.md', PROPOSAL_MD);
+        write(CHANGE_LOCAL_INTENT_FILE, '# A title\n\n## Outcomes\nThe basket is kept.\n\n## Constraints\nNever charge twice.\n');
+        const read = readOpenSpecChangeForPathmode(ref());
+        if (isProductReadError(read)) throw new Error(read.error);
+        expect(read.notes.join(' ')).toContain('left objective, edge cases, verification empty');
+        const verdict = computeReadinessVerdict(read.spec as never);
+        expect(verdict.executionReady).toBe(false);
+        expect(verdict.detail.constraints.hint).toContain('"Never charge twice."');
     });
 });
 

@@ -8,14 +8,14 @@
  * both together.
  */
 
-/** Every top-level field IntentSpec v1.2 defines. unknownFields.test.ts holds this to the published schema. */
+/** Every top-level field IntentSpec v1.3 defines. unknownFields.test.ts holds this to the published schema. */
 export const INTENTSPEC_FIELDS: readonly string[] = [
     'id', 'status', 'version', 'objective', 'problemSeverity', 'userGoal', 'outcomes', 'healthMetrics',
     'verification', 'scope', 'constraints', 'edgeCases', 'evidence', 'strategicAlignment',
     'alignmentNotes', 'createdAt', 'updatedAt',
 ];
 
-/** Defined outside schema.json: the title (SPEC.md section 2), the published intent.md profile, and
+/** Defined outside schema.json: the title (SPEC.md section 5), the published intent.md profile, and
  *  the bookkeeping Pathmode writes. unknownFields.test.ts holds this to the writer's own list. */
 export const FIELDS_BEYOND_SCHEMA: readonly string[] = [
     'title', 'stage',

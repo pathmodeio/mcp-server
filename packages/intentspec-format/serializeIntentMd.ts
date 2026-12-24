@@ -20,6 +20,7 @@
  * the results in as plain data.
  */
 
+import { boldText, lineText, listItem, proseText } from './writeText';
 import { intakeReviewForExport, intakeReviewPending, INTAKE_REVIEW_REQUIRED } from './intakeReview';
 // ── Input shapes ────────────────────────────────────────────────────────────
 //
@@ -193,7 +194,7 @@ export function renderClaimJudgmentSummary(judgments: SerializeIntentMdOptions['
         '## Reviewer Judgments on Specific Claims',
         `_${CLAIM_JUDGMENT_GUIDANCE}_`,
         'Snapshot at export; reviewer identities and reasons remain in Pathmode.',
-        ...judgments.map(j => `- ${j.claim}: ${j.judgment} (${j.changedSinceJudged ? 'earlier wording; current wording is not judged by this record' : 'current wording at export'}).\n  Current claim: ${j.currentText.replace(/\s+/g, ' ').trim()}`),
+        ...judgments.map(j => `- ${j.claim}: ${j.judgment} (${j.changedSinceJudged ? 'earlier wording; current wording is not judged by this record' : 'current wording at export'}).\n  Current claim: ${lineText(j.currentText)}`),
         ...(source ? [`Review details and current state: ${source}`] : []),
     ].join('\n\n');
 }
@@ -212,11 +213,11 @@ function nonEmpty(v: unknown): v is string {
     return typeof v === 'string' && v.trim().length > 0;
 }
 
-/** YAML double-quoted scalars. Both writers used to interpolate raw, so a product named `The "Real"
- *  One` produced a file gray-matter could not parse. */
+/** YAML double-quoted scalars, which JSON strings are. Both writers used to interpolate raw, so a
+ *  product named `The "Real" One` produced a file gray-matter could not parse. */
 function yamlScalar(value: string | number): string {
     if (typeof value === 'number') return String(value);
-    return `"${String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+    return JSON.stringify(String(value));
 }
 
 function outcomeOf(o: string | SerializableOutcome): SerializableOutcome {
@@ -247,12 +248,17 @@ function constraintOf(c: string | SerializableConstraint): SerializableConstrain
     return typeof c === 'string' ? { text: c } : c;
 }
 
-/** `backed by:` suffix on its own indented bullet. Empty when nothing resolved, so callers append
- *  unconditionally. */
-function backedBySuffix(refs: string[] | undefined, indent = '  '): string {
-    const clean = (refs || []).filter(nonEmpty);
-    if (!clean.length) return '';
-    return `\n${indent}- backed by: ${clean.join('; ')}`;
+/**
+ * Which reviewed evidence backs which claim, for `## Supporting Evidence`. No reader takes that section
+ * into a field. Until v1.3 this was a bullet under the claim, and every bullet is an item (SPEC.md
+ * section 5): `backed by: …` became an outcome of its own, and the next outcome lost its measurement.
+ * The claim is quoted, not numbered, so the line cannot come to stand for another one.
+ */
+function backingLines(kind: string, claims: { text: string; backedBy?: string[] }[]): string[] {
+    return claims.flatMap(({ text, backedBy }) => {
+        const refs = (backedBy || []).filter(nonEmpty).map(lineText);
+        return refs.length ? [`- ${kind} "${lineText(text)}", backed by: ${refs.join('; ')}`] : [];
+    });
 }
 
 /** Read verification uniformly as a check collection: canonical `checks[]` plus the legacy
@@ -289,9 +295,11 @@ function groupChecks(v: SerializableIntent['verification']) {
 }
 
 function checkLine(c: SerializableVerificationCheck): string {
-    const verifies = nonEmpty(c.verifies) ? ` (verifies: ${c.verifies})` : '';
-    const status = nonEmpty(c.status) && c.status !== 'unknown' ? ` [${c.status}]` : '';
-    return `${c.description}${verifies}${status}`;
+    const verifies = nonEmpty(c.verifies) ? ` (verifies: ${lineText(c.verifies)})` : '';
+    const line = `${lineText(c.description)}${verifies}`;
+    if (nonEmpty(c.status) && c.status !== 'unknown') return `${line} [${c.status}]`;
+    // Words of its own that look like a status would be read as one.
+    return /\[(?:unknown|passing|failing)\]$/i.test(line) ? `${line} [unknown]` : line;
 }
 
 // ── The authorization gate ──────────────────────────────────────────────────
@@ -312,10 +320,28 @@ export function renderAuthorizationGateText(opts: {
 }): string {
     if (opts.origin !== 'agent' || opts.authorization === 'authorized') return '';
     if (opts.authorization === 'rejected') {
-        const note = nonEmpty(opts.authorizationNote) ? ` The human's note: "${opts.authorizationNote}".` : '';
+        const note = nonEmpty(opts.authorizationNote) ? ` The human's note: "${lineText(opts.authorizationNote)}".` : '';
         return `> **REJECTED BY HUMAN REVIEW — DO NOT IMPLEMENT.** This spec was proposed by an agent and a human rejected it.${note} Revise the proposal per the note, or ask your operator before proceeding.\n\n`;
     }
     return `> **PENDING HUMAN AUTHORIZATION — DO NOT IMPLEMENT YET.** This spec was proposed by an agent and no human has authorized it. Ask your operator to review it in Pathmode before building against it.\n\n`;
+}
+
+/**
+ * Text of `lines` without a banner this file wrote. The next write replaces the banner, so it is not the
+ * author's, but whatever is typed under it, or after it on the same line, is.
+ */
+export function withoutAuthorizationGate(lines: readonly string[]): string[] {
+    let inWrapped = false;
+    return lines.flatMap(line => {
+        if (!/^> \*\*(?:REJECTED BY HUMAN REVIEW — DO NOT IMPLEMENT|PENDING HUMAN AUTHORIZATION — DO NOT IMPLEMENT YET)\./.test(line)) {
+            inWrapped &&= /^>/.test(line);
+            return inWrapped ? [] : [line];
+        }
+        const rest = line.match(/^.*?(?:before building against it|or ask your operator before proceeding)\.(.*)$/)?.[1];
+        // An editor may have wrapped the banner over several lines.
+        inWrapped = rest === undefined;
+        return rest?.trim() ? [rest.trim()] : [];
+    });
 }
 
 // ── Confirmations ───────────────────────────────────────────────────────────
@@ -345,7 +371,7 @@ export function renderConfirmationsBody(records: SerializableConfirmation[] | un
         for (const key of ['actor', 'problem', 'outcome', 'observable', 'reason', 'anchor', 'at'] as const) {
             const v = c[key];
             if (!nonEmpty(v)) continue;
-            out.push(`- ${key}: ${v.replace(/\s+/g, ' ').trim()}`);
+            out.push(`- ${key}: ${lineText(v)}`);
         }
     }
     return out.join('\n');
@@ -371,13 +397,12 @@ export const INTENT_MD_FRONTMATTER_KEYS: readonly string[] = FRONTMATTER_ORDER;
  * Captions this codebase writes into an intent.md, as opposed to anything an author wrote.
  *
  * A caption is prose under a heading that is NOT content: it explains the section rather than
- * recording a decision. The readers exclude exactly these strings, which is why they live here,
+ * recording a decision. The readers never report exactly these strings as text they did not read, which is why they live here,
  * next to the code that emits them, and are imported rather than retyped. Excluding "all italic
  * prose" instead was wrong: an author writing `*Must not slow down page load.*` under
- * Constraints means it, and reporting that section as absent is the accusation the four-state
- * gate exists to stop making.
+ * Constraints means it, and has to be told that it did not count.
  *
- * Adding a caption anywhere means adding it here, or the reader will grade it as content.
+ * Adding a caption anywhere means adding it here, or a preflight will quote it back to the author.
  */
 export const VERIFICATION_FEEDBACK_CAPTION = '_A feedback loop, not just a test list._';
 
@@ -406,52 +431,6 @@ export function isGeneratedCaption(line: string): boolean {
     return NORMALIZED_CAPTIONS.has(normalizeCaption(line));
 }
 
-const ATX_HEADING = /^(#{1,6})(?=\s|$)/;
-const FENCE_MARKER = /^\s*(`{3,}|~{3,})/;
-
-/**
- * Keep headings inside a field's text below the section that holds it.
- *
- * Field text is written verbatim, and agents put `##` sub-headings into it (the implementation
- * context tool asks for Markdown with sub-headings). Every reader splits the file on `## `, so
- * each of those became a section of its own: the reader lost the field text after it, and a save
- * could not tell the author's own `## Open questions` from a sub-heading it had written itself.
- * Shifting the field's headings so the shallowest sits at `floor` keeps every `##` in the file a
- * field or the author's, and keeps their hierarchy: all of them move by the same number of levels,
- * capped at six. Headings inside fenced code or HTML comments are content, not structure, and stay.
- * Text whose headings already sit at or below `floor` is returned unchanged, so this is idempotent.
- */
-export function nestFieldHeadings(text: string, floor: number): string {
-    const lines = text.split('\n');
-    const headingAt: number[] = [];
-    let fence: { char: string; len: number } | null = null;
-    let inComment = false;
-    lines.forEach((line, i) => {
-        const marker = !inComment ? line.match(FENCE_MARKER) : null;
-        if (marker) {
-            const char = marker[1][0];
-            const len = marker[1].length;
-            if (!fence) fence = { char, len };
-            else if (char === fence.char && len >= fence.len) fence = null;
-            return;
-        }
-        if (fence) return;
-        if (!inComment && ATX_HEADING.test(line)) headingAt.push(i);
-        const open = line.lastIndexOf('<!--');
-        const close = line.lastIndexOf('-->');
-        if (open !== -1 && open > close) inComment = true;
-        else if (inComment && close !== -1) inComment = false;
-    });
-    if (!headingAt.length) return text;
-    const shallowest = Math.min(...headingAt.map(i => lines[i].match(ATX_HEADING)![1].length));
-    const shift = floor - shallowest;
-    if (shift <= 0) return text;
-    for (const i of headingAt) {
-        lines[i] = lines[i].replace(ATX_HEADING, hashes => '#'.repeat(Math.min(6, hashes.length + shift)));
-    }
-    return lines.join('\n');
-}
-
 /**
  * Every `##` heading this writer emits. A save that rebuilds intent.md regenerates these, so the
  * previous file's copies are never carried across (packages/mcp-server/src/author-content.ts).
@@ -464,8 +443,9 @@ export const INTENT_MD_SECTION_HEADINGS: readonly string[] = [
 ];
 
 export function serializeIntentMd(spec: SerializableIntent, opts: SerializeIntentMdOptions = {}): string {
-    const outcomeMeasurements = (spec.outcomes || [])
-        .map(outcomeOf)
+    // Positions count the outcomes that are written, so one without text cannot shift them.
+    const outcomes = (spec.outcomes || []).map(outcomeOf).filter(o => nonEmpty(o.text));
+    const outcomeMeasurements = outcomes
         .map((outcome, index) => outcome.measurement ? { outcome: index, ...outcome.measurement } : null)
         .filter((entry): entry is { outcome: number } & SerializableOutcomeMeasurementDefinition => entry !== null);
     const values: Record<string, string | number | object | null | undefined> = {
@@ -524,7 +504,7 @@ export function serializeIntentMd(spec: SerializableIntent, opts: SerializeInten
         sections.push('');
     }
 
-    sections.push(`# ${spec.title || 'Untitled Intent'}`);
+    sections.push(`# ${lineText(spec.title) || 'Untitled Intent'}`);
     if (opts.reviewOnly || intakeReviewPending(spec)) sections.push('', '## Draft review only', '', `IMPLEMENTATION BLOCKED: ${intakeReviewPending(spec) ? INTAKE_REVIEW_REQUIRED : 'answer or explicitly exclude the unresolved product choices before implementation.'}`);
 
     const space = opts.space;
@@ -532,17 +512,17 @@ export function serializeIntentMd(spec: SerializableIntent, opts: SerializeInten
         || space.constraints?.length || space.principles?.length)) {
         sections.push('');
         sections.push('## Space Context');
-        if (nonEmpty(space.productVision)) sections.push(`**Product Vision**: ${space.productVision}`);
-        if (nonEmpty(space.northStar)) sections.push(`**North Star**: ${space.northStar}`);
-        if (nonEmpty(space.targetAudience)) sections.push(`**Target Audience**: ${space.targetAudience}`);
-        if (space.constraints?.length) sections.push('**Constraints**: ' + space.constraints.join(', '));
-        if (space.principles?.length) sections.push('**Principles**: ' + space.principles.join(', '));
+        if (nonEmpty(space.productVision)) sections.push(`**Product Vision**: ${lineText(space.productVision)}`);
+        if (nonEmpty(space.northStar)) sections.push(`**North Star**: ${lineText(space.northStar)}`);
+        if (nonEmpty(space.targetAudience)) sections.push(`**Target Audience**: ${lineText(space.targetAudience)}`);
+        if (space.constraints?.length) sections.push('**Constraints**: ' + space.constraints.map(lineText).join(', '));
+        if (space.principles?.length) sections.push('**Principles**: ' + space.principles.map(lineText).join(', '));
     }
 
     if (nonEmpty(spec.objective)) {
         sections.push('');
         sections.push('## Objective');
-        sections.push(nestFieldHeadings(spec.objective, 3));
+        sections.push(proseText(spec.objective, 3));
     }
 
     // Heading text is the round-trip key (the reader keys sections by exact heading) — keep it
@@ -550,7 +530,7 @@ export function serializeIntentMd(spec: SerializableIntent, opts: SerializeInten
     if (nonEmpty(spec.currentState)) {
         sections.push('');
         sections.push('## Current State');
-        sections.push(nestFieldHeadings(spec.currentState.trim(), 3));
+        sections.push(proseText(spec.currentState, 3, { keepsFences: true }));
     }
 
     // Sits next to Current State on purpose: one is what the author says is true today, the other
@@ -567,21 +547,18 @@ export function serializeIntentMd(spec: SerializableIntent, opts: SerializeInten
         sections.push('');
         sections.push('## Decisions & Ruled-Out Alternatives');
         for (const d of decisions) {
-            sections.push(`- **${d.choice}**${nonEmpty(d.ruledOut) ? ` (instead of: ${d.ruledOut})` : ''} — ${d.reason}`);
-            if (nonEmpty(d.reopenTrigger)) sections.push(`  - reopen if: ${d.reopenTrigger.trim()}`);
+            sections.push(`- ${boldText(d.choice!)}${nonEmpty(d.ruledOut) ? ` (instead of: ${lineText(d.ruledOut)})` : ''} — ${lineText(d.reason)}`);
+            if (nonEmpty(d.reopenTrigger)) sections.push(`  - reopen if: ${lineText(d.reopenTrigger)}`);
         }
     }
 
-    const outcomes = (spec.outcomes || []).map(outcomeOf).filter(o => nonEmpty(o.text));
     if (outcomes.length) {
         sections.push('');
         sections.push('## Outcomes');
         // No priority prefix. The writer used to emit `[MUST] `, which is in neither SPEC.md nor the
         // normalization corpus, and neither parser strips it — so it read back as part of the
         // outcome text. Emitting a label the format cannot read back is worse than omitting it.
-        for (const o of outcomes) {
-            sections.push(`- [ ] ${o.text}${backedBySuffix(o.backedBy)}`);
-        }
+        for (const o of outcomes) sections.push(`- [ ] ${lineText(o.text)}`);
     }
 
     if (spec.scope?.inScope?.length || spec.scope?.outOfScope?.length) {
@@ -589,11 +566,11 @@ export function serializeIntentMd(spec: SerializableIntent, opts: SerializeInten
         sections.push('## Scope');
         if (spec.scope.inScope?.length) {
             sections.push('**In scope:**');
-            for (const s of spec.scope.inScope) sections.push(`- ${s}`);
+            for (const s of spec.scope.inScope) sections.push(listItem(s));
         }
         if (spec.scope.outOfScope?.length) {
             sections.push('**Out of scope:**');
-            for (const s of spec.scope.outOfScope) sections.push(`- ${s}`);
+            for (const s of spec.scope.outOfScope) sections.push(listItem(s));
         }
     }
 
@@ -601,7 +578,7 @@ export function serializeIntentMd(spec: SerializableIntent, opts: SerializeInten
     if (constraints.length) {
         sections.push('');
         sections.push('## Constraints');
-        for (const c of constraints) sections.push(`- ${c.text}${backedBySuffix(c.backedBy)}`);
+        for (const c of constraints) sections.push(listItem(c.text));
     }
 
     const edgeCases = (spec.edgeCases || []).filter(ec => ec && nonEmpty(ec.scenario));
@@ -609,11 +586,17 @@ export function serializeIntentMd(spec: SerializableIntent, opts: SerializeInten
         sections.push('');
         sections.push('## Edge Cases');
         for (const ec of edgeCases) {
-            sections.push(`- **${ec.scenario}**: ${ec.expectedBehavior}${backedBySuffix(ec.backedBy)}`);
+            // A colon at the end would stand inside the bold text, where it already separates the halves.
+            sections.push(`- ${boldText(ec.scenario.replace(/[\s:]+$/, ''))}: ${lineText(ec.expectedBehavior)}`.trimEnd());
         }
     }
 
-    const evidenceBody = renderCompactEvidence(opts.evidence);
+    const evidenceBody = [
+        ...renderCompactEvidence(opts.evidence),
+        ...backingLines('Outcome', outcomes),
+        ...backingLines('Constraint', constraints),
+        ...backingLines('Edge case', edgeCases.map(({ scenario, backedBy }) => ({ text: scenario, backedBy }))),
+    ];
     if (evidenceBody.length) {
         sections.push('');
         sections.push('## Supporting Evidence');
@@ -623,7 +606,7 @@ export function serializeIntentMd(spec: SerializableIntent, opts: SerializeInten
     if (spec.healthMetrics?.length) {
         sections.push('');
         sections.push('## Health Metrics');
-        for (const metric of spec.healthMetrics) sections.push(`- ${metric}`);
+        for (const metric of spec.healthMetrics) sections.push(listItem(metric));
     }
 
     const checkGroups = groupChecks(spec.verification);
@@ -659,7 +642,7 @@ export function serializeIntentMd(spec: SerializableIntent, opts: SerializeInten
  * between modes without the section disappearing on the way through.
  */
 function implementationContextBody(spec: SerializableIntent): string[] {
-    if (nonEmpty(spec.implementationContextText)) return [nestFieldHeadings(spec.implementationContextText.trim(), 3)];
+    if (nonEmpty(spec.implementationContextText)) return [proseText(spec.implementationContextText, 3, { keepsFences: true })];
 
     const ic = spec.implementationContext;
     if (!ic) return [];
@@ -668,23 +651,23 @@ function implementationContextBody(spec: SerializableIntent): string[] {
     if (ic.relevantAreas?.length) {
         lines.push('### Relevant areas');
         for (const a of ic.relevantAreas) {
-            if (nonEmpty(a?.path)) lines.push(`- \`${a.path}\`${nonEmpty(a.reason) ? ` — ${a.reason}` : ''}`);
+            if (nonEmpty(a?.path)) lines.push(`- \`${lineText(a.path)}\`${nonEmpty(a.reason) ? ` — ${lineText(a.reason)}` : ''}`);
         }
     }
     if (nonEmpty(ic.currentBehavior)) {
         if (lines.length) lines.push('');
         lines.push('### Current behavior');
-        lines.push(nestFieldHeadings(ic.currentBehavior.trim(), 4));
+        lines.push(proseText(ic.currentBehavior, 4, { keepsFences: true }));
     }
     if (ic.risks?.length) {
         if (lines.length) lines.push('');
         lines.push('### Risks');
-        for (const r of ic.risks) if (nonEmpty(r)) lines.push(`- ${r.trim()}`);
+        for (const r of ic.risks) if (nonEmpty(r)) lines.push(listItem(r));
     }
     if (ic.verificationSuggestions?.length) {
         if (lines.length) lines.push('');
         lines.push('### Verification suggestions');
-        for (const v of ic.verificationSuggestions) if (nonEmpty(v)) lines.push(`- ${v.trim()}`);
+        for (const v of ic.verificationSuggestions) if (nonEmpty(v)) lines.push(listItem(v));
     }
     return lines;
 }
@@ -697,11 +680,11 @@ function renderCompactEvidence(evidence: SerializableEvidence[] | undefined): st
     const lines: string[] = [];
     const truncate = (s: string) => (s.length > 160 ? `${s.slice(0, 160)}…` : s);
     for (const q of items.filter(e => e.type === 'quote')) {
-        lines.push(`> "${truncate(q.content!)}"${nonEmpty(q.source) ? ` — ${q.source}` : ''}`);
+        lines.push(`> "${truncate(lineText(q.content!))}"${nonEmpty(q.source) ? ` — ${lineText(q.source)}` : ''}`);
     }
     for (const e of items.filter(e => e.type !== 'quote')) {
         const severity = nonEmpty(e.severity) ? ` (${e.severity})` : '';
-        lines.push(`- [${e.type}]${severity} ${truncate(e.content!)}${nonEmpty(e.source) ? ` — ${e.source}` : ''}`);
+        lines.push(`- [${e.type}]${severity} ${truncate(lineText(e.content!))}${nonEmpty(e.source) ? ` — ${lineText(e.source)}` : ''}`);
     }
     return lines;
 }

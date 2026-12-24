@@ -9,8 +9,8 @@
  * break — the advertised command list, the validate exit codes CI depends on, and the
  * logged-out error path.
  */
-import { spawnSync } from 'child_process';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { spawn, spawnSync } from 'child_process';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -52,7 +52,7 @@ function run(args, { env = {}, cwd = PKG_DIR } = {}) {
         env: { ...clean, ...env },
         encoding: 'utf-8',
     });
-    return { code: res.status, out: (res.stdout || '') + (res.stderr || '') };
+    return { home: clean.HOME, code: res.status, out: (res.stdout || '') + (res.stderr || '') };
 }
 
 function assert(cond, msg) {
@@ -139,7 +139,7 @@ for (const [name, lines, code, expected] of [
     ['rejects an anchor to an item that does not exist', ['outcomes: [x]', 'evidence: [{type: friction, excerpt: T-1, anchors: ["outcome:3"]}]'], 1, '"outcome:3" does not resolve'],
     ['accepts an anchor to an outcome in the body', ['evidence: [{type: friction, excerpt: T-1, anchors: ["outcome:0"]}]', '---', '## Outcomes', '- Something observable happens'], 0, 'valid'],
 ]) {
-    check(`validate ${name} (v1.2)`, () => {
+    check(`validate ${name} (v1.3)`, () => {
         const file = path.join(mkdtempSync(path.join(tmpdir(), 'pathmode-validate-')), 'intent.md');
         writeFileSync(file, ['---', 'id: "t"', 'status: "draft"', 'objective: "Someone is blocked"', ...lines, ...(lines.includes('---') ? [] : ['---']), ''].join('\n'));
         const result = run(['validate', file]);
@@ -157,6 +157,8 @@ for (const [name, content, expected, says] of [
         '---\nid: x\nstatus: draft\nobjective: o\noutcomes: [a, b]\nevidence:\n  - {type: metric, excerpt: e, anchors: ["outcome:1"]}\n---\n## Outcomes\n- one\n', 1, 'does not resolve'],
     ['rejects frontmatter that is never closed',
         '---\nid: x\nstatus: draft\nobjective: o\noutcomes: [a]\n', 1, 'not closed'],
+    ['warns when the section scope differs from the frontmatter scope',
+        '---\nid: x\nstatus: draft\nobjective: o\noutcomes: [a]\nscope: {outOfScope: [Billing]}\n---\n## Scope\n**Out of scope:**\n- Invoices\n', 0, 'frontmatter is the one in effect'],
 ]) {
     check(`validate ${name}`, () => {
         const file = path.join(mkdtempSync(path.join(tmpdir(), 'pathmode-validate-')), 'intent.md');
@@ -254,7 +256,7 @@ check('preflight reads the selected proto-spec in intent/ without selecting or m
         '# Shipment status', '## Problem',
         'Customers cannot check shipment status without phoning support.',
         '## Proposed outcome',
-        'Customers see shipment status and the expected delivery date in their account.',
+        '- Customers see shipment status and the expected delivery date in their account.',
         '## Constraints', 'No new personal data in the account page.',
         '## Open questions', 'Should guest customers have access too?',
     ].join('\n');
@@ -270,6 +272,8 @@ check('preflight reads the selected proto-spec in intent/ without selecting or m
     assert(!/objective\s+nothing found|outcomes\s+nothing found/.test(out), `written fields lost: ${out}`);
     assert(/Customers see shipment status/.test(out), `outcome not quoted: ${out}`);
     assert(/edgeCases\s+nothing found/.test(out), `missing edge cases invented: ${out}`);
+    // A paragraph is not a list item (SPEC.md section 5). The check fails and quotes it.
+    assert(/Not read in "## Constraints".*"No new personal data in the account page\."/.test(out), `unread text not quoted: ${out}`);
     assert(readFileSync(selected, 'utf8') === source, 'selected source was changed');
     assert(readFileSync(other, 'utf8') === '# Unrelated billing change', 'other source was changed');
     assert(readFileSync(root, 'utf8') === '# Unrelated root intent', 'root intent was changed');
@@ -369,6 +373,83 @@ check('preflight with nothing to grade exits 2, distinct from a failing gate', (
     const { code } = run(['preflight'], { cwd: dir });
     assert(code === 2, `exit ${code}, expected 2`);
 });
+
+// ── pull and init over an existing intent.md ────────────────────────────────
+// Both used to replace the file and print "Updated" with nothing about what went. A stand-in API,
+// because `run` is synchronous and cannot serve requests from this process.
+const API_DIR = mkdtempSync(path.join(tmpdir(), 'pathmode-smoke-api-'));
+const INTENT_ID = '11111111-1111-4111-8111-111111111111';
+const exported = `---\nid: "${INTENT_ID}"\nversion: 3\nstatus: "approved"\n---\n\n# Keep the basket\n\n## Objective\nShoppers lose a filled basket.\n\n## Outcomes\n- [ ] The basket is kept\n`;
+writeFileSync(path.join(API_DIR, 'api.mjs'), `
+import http from 'http'; import fs from 'fs';
+const server = http.createServer((req, res) => {
+    const { searchParams } = new URL(req.url, 'http://x');
+    const format = searchParams.get('format');
+    if (!format || (searchParams.get('intent_id') ?? ${JSON.stringify(INTENT_ID)}) !== ${JSON.stringify(INTENT_ID)}) { res.statusCode = 404; res.end('{"error":"Intent not found"}'); return; }
+    res.end(format === 'intent-md' ? ${JSON.stringify(exported)} : format === 'cursorrules' ? '# from the workspace\\n' : '<!-- PATHMODE:START -->\\nFrom the workspace\\n<!-- PATHMODE:END -->');
+}).listen(0, '127.0.0.1', () => fs.writeFileSync(${JSON.stringify(path.join(API_DIR, 'port'))}, String(server.address().port)));
+`);
+const api = spawn(process.execPath, [path.join(API_DIR, 'api.mjs')], { stdio: 'ignore' });
+for (let i = 0; i < 100 && !(existsSync(path.join(API_DIR, 'port')) && readFileSync(path.join(API_DIR, 'port'), 'utf8')); i++) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+}
+const cloud = { PATHMODE_API_KEY: 'pm_live_smoke', PATHMODE_API_URL: `http://127.0.0.1:${readFileSync(path.join(API_DIR, 'port'), 'utf8')}` };
+
+for (const cmd of ['pull', 'init']) {
+    check(`${cmd} keeps the team's own text in intent.md and prints what it replaced`, () => {
+        const dir = makeFixtureDir();
+        const file = path.join(dir, 'intent.md');
+        writeFileSync(file, exported.replace('---\n\n#', 'x-team: payments\n---\n\n#').replace('kept\n', 'kept\n- [ ] Typed by hand\n') + '\n## Open questions\n- Guests too?\n');
+        const before = readFileSync(file, 'utf8');
+        const { code, out, home } = run([cmd], { cwd: dir, env: cloud });
+        const after = readFileSync(file, 'utf8');
+        assert(code === 0, `exit ${code}: ${out}`);
+        assert(after.includes('x-team: payments') && after.includes('- Guests too?'), `text lost:\n${after}`);
+        assert(!after.includes('Typed by hand') && out.includes('Typed by hand'), `the replaced line was not printed: ${out}`);
+        const backup = out.match(/saved at (.+)/)?.[1].trim();
+        assert(backup?.startsWith(path.join(home, '.pathmode', 'backups')) && readFileSync(backup, 'utf8') === before, `no backup of the old file: ${out}`);
+        const again = run([cmd], { cwd: dir, env: cloud }).out;
+        assert(again.includes('Already up to date: intent.md') && !again.includes('saved at'), `a second run changed a file again: ${again}`);
+        writeFileSync(path.join(dir, '.cursorrules'), 'typed by hand\n');
+        const rules = run([cmd], { cwd: dir, env: cloud }).out.match(/previous \.cursorrules is saved at (.+)/)?.[1].trim();
+        assert(rules && readFileSync(rules, 'utf8') === 'typed by hand\n', 'no backup of .cursorrules');
+    });
+
+    check(`${cmd} leaves AGENTS.md whole when .cursorrules links to it`, () => {
+        const dir = makeFixtureDir();
+        writeFileSync(path.join(dir, 'AGENTS.md'), '# House rules\nNever force-push.\n');
+        symlinkSync('AGENTS.md', path.join(dir, '.cursorrules'));
+        const { code, out } = run([cmd], { cwd: dir, env: cloud });
+        assert(code === 0 && out.includes('Skipped: .cursorrules') && out.includes('link to AGENTS.md'), `exit ${code}: ${out}`);
+        assert(readFileSync(path.join(dir, 'AGENTS.md'), 'utf8') === '# House rules\nNever force-push.\n', 'AGENTS.md was changed');
+    });
+
+    check(`${cmd} still updates the other files when one cannot be written`, () => {
+        const dir = makeFixtureDir();
+        mkdirSync(path.join(dir, 'CLAUDE.md'));
+        const { code, out } = run([cmd], { cwd: dir, env: cloud });
+        assert(code === 1 && /not updated: CLAUDE\.md\./.test(out), `exit ${code}: ${out}`);
+        assert(readFileSync(path.join(dir, 'intent.md'), 'utf8') === exported, 'intent.md was not written');
+        assert(readFileSync(path.join(dir, '.cursorrules'), 'utf8') === '# from the workspace\n', '.cursorrules was not written');
+        assert(!out.includes('Written: CLAUDE.md') && !out.includes('Updated: CLAUDE.md'), `says it wrote CLAUDE.md: ${out}`);
+    });
+
+    check(`${cmd} leaves an intent.md that is not in the workspace alone, and writes nothing else`, () => {
+        const dir = makeFixtureDir();
+        const file = path.join(dir, 'intent.md');
+        for (const mine of ['# My own notes\n', exported.replace(INTENT_ID, '22222222-2222-4222-8222-222222222222')]) {
+            writeFileSync(file, mine);
+            const { code, out } = run([cmd], { cwd: dir, env: cloud });
+            assert(code === 1, `exit ${code}, expected 1: ${out}`);
+            assert(out.includes('Nothing was changed') && out.includes('--discard-local'), out);
+            assert(readFileSync(file, 'utf8') === mine, 'intent.md was changed');
+            assert(!existsSync(path.join(dir, 'CLAUDE.md')) && !existsSync(path.join(dir, '.cursorrules')), 'other files were written');
+        }
+        const forced = run([cmd, '--discard-local'], { cwd: dir, env: cloud });
+        assert(forced.code === 0 && readFileSync(file, 'utf8') === exported, `not replaced: ${forced.out}`);
+    });
+}
+api.kill();
 
 console.log('');
 if (failures) {

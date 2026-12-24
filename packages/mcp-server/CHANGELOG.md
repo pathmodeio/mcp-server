@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.49.0 (2026-12-24)
+
+The server reads `intent.md` by the rules of IntentSpec v1.3 and names the text it does not read. Saves and pulls no longer drop text without saying so. Some files that passed preflight will fail until their lists are written as lists. Reconnect MCP clients after updating.
+
+**Preflight**
+
+- Outcomes, constraints, edge cases, health metrics and checks are list items that start with `-` or `*`. A paragraph or a numbered list in those sections used to count as an item, although `pathmode validate` never read it. Preflight now quotes it as not read, and a section with nothing else fails its check.
+- It also names a heading that is misspelled (`## Edge cases`) or stands twice, and an edge case with no expected behavior.
+- Checks keep the order they are written in, and a check under a label the server does not know is read. Before, it was left out.
+
+**Approvals**
+
+- An approved item with more than one paragraph is written on one line and read as one item. Before, each paragraph was read as an item of its own. If your file has such an item, the server asks for a pull before the build, and the pull rewrites it.
+- If the workspace has moved on since that file was synced, the pull stops. Run it with `--discard-local` to take the workspace's version.
+
+**Saves and pulls**
+
+- Every file the server replaces is saved first under `~/.pathmode/backups`, and the reply says where. If the home folder takes no files, the copy goes to `.pathmode/backups` in the repository.
+- A pull changes nothing when somebody typed text where no field reads it. It says where the text is. `--discard-local` replaces the file.
+- A local save keeps optional fields the call leaves out, comments, and text beside the list items. It names what it removes.
+- A file that is not UTF-8 is left alone, and the reply says so.
+
 ## 1.48.1 (2026-12-24)
 
 An agent now sees the scope a file declares in its frontmatter. Reconnect MCP clients after updating.

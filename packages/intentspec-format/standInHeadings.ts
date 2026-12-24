@@ -5,7 +5,7 @@
  * they are never listed in PARSED_SECTION_HEADINGS (packages/mcp-server/src/local-reader.ts), so
  * a save carries them across as author content. When the field one stands in for is absent, the
  * preflight names the section instead of reporting that nothing was written. Reading one would
- * change the IntentSpec format (SPEC.md section 2); naming one does not.
+ * change the IntentSpec format (SPEC.md section 5); naming one does not.
  *
  * `## What` is here rather than an outcomes alias because it usually states the solution
  * ("Build a dashboard"), and an outcome is the observable result (decided 2026-09-27). Held back:

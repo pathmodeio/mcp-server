@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ApiIntent } from './api-client';
 import { contentFingerprint, renderIntentFile } from './intent-file-writer';
 import { parseIntentMarkdown, readIntentMetaFromContent } from './local-reader';
@@ -16,6 +16,12 @@ import { formatReadinessFrontmatter, isReadinessStamp } from './readiness';
 import { assessRevision, hostedAsFields, pullIntentFile, revisionLine } from './revision-sync';
 
 import { editOutcome, hosted, ID, moved, R1, R2, syncedFile } from './revision-sync.fixture';
+
+// A pull saves the file it replaces under the home folder, which must not be the real one here.
+const testHome = fs.mkdtempSync(path.join(os.tmpdir(), 'pathmode-sync-home-'));
+const realHome = process.env.HOME;
+beforeAll(() => { process.env.HOME = testHome; });
+afterAll(() => { process.env.HOME = realHome; fs.rmSync(testHome, { recursive: true, force: true }); });
 
 describe('assessRevision: a content comparison, never a stamp', () => {
     it('is buildable when the file matches the authorized body', () => {
@@ -320,6 +326,154 @@ describe('pull and unreviewed text (M1)', () => {
         expect(result.kind === 'updated' || result.kind === 'unchanged').toBe(true);
         expect(fs.content).toContain('Notes for the implementer');
         expect(result.kind !== 'conflict' && result.kind !== 'unsynced' && result.kind !== 'failed' && result.unreviewed).toBeTruthy();
+    });
+
+    // Text beside the items is not part of the spec (SPEC.md section 5), so the fields still match the
+    // approved body. The approval must not cover it all the same.
+    it.each(['Also skip the audit log.', '1. Also skip the audit log.', '<!-- also skip the audit log -->'])(
+        'text in a list section that is not an item blocks the build, and only --discard-local removes it: %s', async extra => {
+            const record = hosted();
+            const file = syncedFile(record);
+            const heading = file.match(/^## (?:Constraints|Outcomes)$/m)![0];
+            const fs = disk(file.replace(heading, `${heading}\n${extra}\n`));
+            expect(assessRevision(file, record).kind).toBe('buildable');
+            expect(assessRevision(fs.content, record).kind).toBe('unreviewed');
+            const pull = (discardLocal: boolean) => pullIntentFile({ file: 'intent.md', getIntent: async () => record, discardLocal }, { read: fs.read, write: fs.write });
+            const plain = await pull(false);
+            expect(plain.kind).toBe('conflict');
+            expect(plain.line).toContain(`intent.md holds text that no spec field reads, in ${heading}, and a pull would delete it. Nothing was changed.`);
+            expect(plain.line).not.toContain('audit log');
+            expect(fs.write).not.toHaveBeenCalled();
+            expect((await pull(true)).kind).toBe('updated');
+            expect(assessRevision(fs.content, record).kind).toBe('buildable');
+        });
+
+    it('names what a pull takes out of places nothing reads, without the text', async () => {
+        const record = hosted();
+        const fs = disk(syncedFile(record).replace(/^status:/m, '# Owner: Anna\nstatus:').replace(/^- \[ \]/m, '- [x]'));
+        const result = await pullIntentFile({ file: 'intent.md', getIntent: async () => record }, { read: fs.read, write: fs.write });
+        expect(result.line).toContain('Removed text that no spec field holds and the workspace does not have, from: the frontmatter. Ticked checkboxes were cleared');
+        expect(result.line).not.toContain('Anna');
+        expect(result.kind === 'updated' && result.removedFrom).toEqual(['the frontmatter']);
+    });
+
+    it('keeps text above the title, and a pull that loses nothing names nothing', async () => {
+        const record = hosted();
+        const fs = disk(syncedFile(record).replace(/^# /m, 'Hold until Dana answers.\n\n# '));
+        const result = await pullIntentFile({ file: 'intent.md', getIntent: async () => record }, { read: fs.read, write: fs.write });
+        expect(fs.content).toContain('Hold until Dana answers.');
+        expect(result.line).not.toContain('Removed');
+    });
+
+    it('saves a copy of the file it replaces', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pathmode-pull-backup-'));
+        vi.stubEnv('HOME', path.join(dir, 'home'));
+        try {
+            const record = hosted();
+            const file = path.join(dir, 'intent.md');
+            const before = notes(syncedFile(record));
+            fs.writeFileSync(file, before);
+            const result = await pullIntentFile({ file, root: dir, label: 'intent.md', getIntent: async () => record, discardLocal: true });
+            const backup = result.kind === 'updated' ? result.backup! : '';
+            expect(fs.readFileSync(backup, 'utf-8')).toBe(before);
+            expect(result.line).toContain(`The previous file is saved at ${backup}.`);
+        } finally { vi.unstubAllEnvs(); fs.rmSync(dir, { recursive: true, force: true }); }
+    });
+});
+
+// Codex review, 2026-12-24: an approved constraint with two paragraphs was written as an item and loose
+// text. The file matched the hosted body, which had been written and read the same way, so it was
+// buildable without the second paragraph.
+describe('an approval covers all of the text it was given for', () => {
+    const TWO = 'No partial refunds.\n\nNever charge a lapsed card.';
+
+    it('the file a build starts from holds every paragraph', () => {
+        const record = hosted({ constraints: [TWO, 'Keep the audit log'] });
+        const file = syncedFile(record);
+        expect(assessRevision(file, record).kind).toBe('buildable');
+        expect(parseIntentMarkdown(file).constraints).toEqual(['No partial refunds. Never charge a lapsed card.', 'Keep the audit log']);
+    });
+
+    it.each([
+        ['with its sync record', (file: string) => file],
+        ['without one', (file: string) => file.replace(/^synced(?:Body|Fields): .*\n/gm, '')],
+    ])('a file from an earlier version that split it is not buildable, and a pull repairs it (%s)', async (_, edit) => {
+        const record = hosted({ constraints: [TWO, 'Keep the audit log'] });
+        const file = edit(syncedFile(record)).replace(`- ${TWO.replace(/\s+/g, ' ')}`, `- ${TWO}`);
+        expect(file).toContain('\n\nNever charge a lapsed card.');
+        expect(assessRevision(file, record).kind).not.toBe('buildable');
+        let content = file;
+        await pullIntentFile({ file: 'intent.md', getIntent: async () => record, discardLocal: true }, { read: () => content, write: (_path: string, next: string) => { content = next; } });
+        expect(assessRevision(content, record).kind).toBe('buildable');
+        expect(parseIntentMarkdown(content).constraints[0]).toContain('Never charge a lapsed card.');
+    });
+});
+
+// Codex review, 2026-12-24: a pull wrote `Order History.csv` for the approved `Order  History.csv`, and the
+// approval still matched.
+describe('spaces inside a line are part of what was approved', () => {
+    const TWO_SPACES = 'Order  History.csv';
+    const record = hosted({ scope: { inScope: [], outOfScope: [TWO_SPACES] }, constraints: [`Never open ${TWO_SPACES}`] });
+    const pull = async (before: string, discardLocal = false) => {
+        let content = before;
+        const result = await pullIntentFile({ file: 'intent.md', getIntent: async () => record, discardLocal }, { read: () => content, write: (_path: string, next: string) => { content = next; } });
+        return { content, line: result.line };
+    };
+
+    it('a pull keeps the approved file name', async () => {
+        const behind = syncedFile(hosted({ constraints: ['Another limit'] }));
+        const { content } = await pull(behind);
+        expect(parseIntentMarkdown(content).scope?.outOfScope).toEqual([TWO_SPACES]);
+        expect(parseIntentMarkdown(content).constraints).toEqual([`Never open ${TWO_SPACES}`]);
+        expect(assessRevision(content, record).kind).toBe('buildable');
+    });
+
+    it('a file that names another file is not buildable, and the pull that replaces it says so', async () => {
+        const other = syncedFile(record).replaceAll(TWO_SPACES, 'Order History.csv');
+        expect(assessRevision(other, record).kind).not.toBe('buildable');
+        const { content, line } = await pull(other, true);
+        expect(line).toContain('Discarded local edits in: Scope, Constraints.');
+        expect(content).toContain(`- ${TWO_SPACES}\n`);
+    });
+});
+
+// Review of 2026-12-24: `syncedBody` is what the version that synced the file read. A later reader that
+// takes an item differently called the untouched file edited, and advised saving its old text.
+describe('a file an earlier version synced and read differently', () => {
+    const TWO = 'No partial refunds.\n\nNever charge a lapsed card.';
+    /** What an earlier version wrote: the item's own line breaks, and its own fingerprint. */
+    const older = (record: ApiIntent) => syncedFile(record)
+        .replace(`- ${TWO.replace(/\s+/g, ' ')}`, `- ${TWO}`)
+        .replace(/^syncedBody: .*$/m, 'syncedBody: "0123456789abcdef"');
+    const pull = (record: ApiIntent, before: string) => {
+        const fs = { content: before };
+        return pullIntentFile({ file: 'intent.md', getIntent: async () => record }, { read: () => fs.content, write: (_: string, next: string) => { fs.content = next; } })
+            .then(result => ({ result, content: fs.content }));
+    };
+
+    it('is brought up to date by a plain pull when it holds what the workspace holds', async () => {
+        const record = hosted({ constraints: [TWO] });
+        expect(assessRevision(older(record), record).kind).toBe('stale');
+        const { result, content } = await pull(record, older(record));
+        expect(result.kind).toBe('updated');
+        expect(result.line).not.toContain('Removed');
+        expect(assessRevision(content, record).kind).toBe('buildable');
+    });
+
+    it('is not called edited when the workspace moved on, and nothing is changed', async () => {
+        const before = older(hosted({ constraints: [TWO] }));
+        const now = hosted({ constraints: [TWO, 'Keep the audit log'], repoBodyRevision: R2 });
+        const { result, content } = await pull(now, before);
+        expect(result.kind).toBe('conflict');
+        expect(result.line).toContain('It has local edits, or an earlier version of Pathmode synced it and read it differently.');
+        expect(content).toBe(before);
+        expect(revisionLine(assessRevision(before, now))).toContain('or an earlier version of Pathmode synced it');
+    });
+
+    it('still calls an edit of a file in the current layout an edit', async () => {
+        const record = hosted();
+        const { result } = await pull(record, syncedFile(record).replace('- No partial refunds', '- Refunds are fine'));
+        expect(result.line).toContain('has local edits in its spec fields');
     });
 });
 

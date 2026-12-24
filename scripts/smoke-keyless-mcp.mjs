@@ -592,6 +592,38 @@ const SPEC = {
     check(!/## Decisions/.test(readFileSync(localDecisionsFile, 'utf8')), 'local save with an explicit empty list clears the decision log');
     decisionsLocal.close();
 
+    // ── What a local save keeps, names and backs up (review of 2026-12-24) ──
+    const saves = new McpSession();
+    await saves.init();
+    const kept = path.join(projectDir, 'kept.md');
+    const typed = Array.from({ length: 25 }, (_, i) => `- First list, limit ${i + 1}`);
+    const byHand = ['---', 'id: "kept-1"', 'version: 1', 'status: "draft"', '# ask legal first', 'x-team: payments', '---', '', 'Author: Dana', '', '# Keep the basket', '',
+        '## Objective', 'Shoppers lose a filled basket.', '', '## Outcomes', '- The basket is kept', ...typed, '', '## Constraints', '1. Never charge twice', '- Never store card numbers', '',
+        '## Edge Cases', '- Card expired -> Keep the basket', '', '## Health Metrics', '- Checkout stays under 2 seconds', '', '## Scope', '**Out of scope:**', '- Invoices', '',
+        '## Outcomes', '- [x] The basket is kept', ''].join('\n');
+    writeFileSync(kept, byHand);
+    const minimal = { id: 'kept-1', title: 'Keep the basket', objective: 'Shoppers lose a filled basket.', outcomes: ['The basket is kept'] };
+    const keptSave = await saves.call('intent_save', { spec: minimal, path: 'kept.md' });
+    const keptMd = readFileSync(kept, 'utf8');
+    check(['Never store card numbers', 'Card expired', 'Checkout stays under 2 seconds', 'Invoices'].every((x) => keptMd.includes(x)) && /because this save left them out: Scope, Constraints, Edge Cases, Health Metrics\./.test(keptSave),
+        'a local save keeps the optional fields it leaves out, and says so', keptSave);
+    check(['Author: Dana', '# ask legal first', 'x-team: payments', '1. Never charge twice'].every((x) => keptMd.includes(x)), 'a local save keeps text no field holds', keptMd);
+    check(!/## Outcomes: The basket is kept/.test(keptSave) && /First list, limit 1\n/.test(keptSave) && /\n  - and 5 more\n/.test(keptSave) && /Ticked checkboxes were cleared/.test(keptSave), 'a local save names what it removed, cut to a readable length', keptSave);
+    const keptBackup = keptSave.match(/The previous kept\.md is saved at (.+)\.$/m)?.[1];
+    check(keptBackup?.startsWith(path.join(fakeHome, '.pathmode', 'backups')) && readFileSync(keptBackup, 'utf8') === byHand, 'a local save keeps a copy of the file it replaced', keptSave);
+    const emptied = await saves.call('intent_save', { spec: { ...minimal, scope: {}, constraints: [], edgeCases: [], healthMetrics: [] }, path: 'kept.md' });
+    const emptiedMd = readFileSync(kept, 'utf8');
+    check(!/Invoices|Never store card numbers|Card expired|under 2 seconds/.test(emptiedMd) && !/because this save left them out/.test(emptied), 'a field sent empty is removed', emptiedMd);
+    const otherSave = await saves.call('intent_save', { spec: { ...minimal, id: 'kept-2', title: 'Another change' }, path: 'kept.md', overwrite: true });
+    const otherBackup = otherSave.match(/The previous kept\.md is saved at (.+)\.$/m)?.[1];
+    check(!!otherBackup && readFileSync(otherBackup, 'utf8') === emptiedMd, 'replacing another intent on purpose keeps a copy of it', otherSave);
+    const latin1 = Buffer.from('---\nid: "kept-1"\n---\n# Pidä kori\n\n## Objective\nKori häviää.\n', 'latin1');
+    writeFileSync(kept, latin1);
+    const encodingSave = await saves.call('intent_save', { spec: minimal, path: 'kept.md' });
+    check(/Not saved/.test(encodingSave) && /not UTF-8/.test(encodingSave) && readFileSync(kept).equals(latin1), 'a file in another encoding is left as it is', encodingSave);
+    saves.close();
+    rmSync(kept);
+
     // ── intent/ folder: where Anthropic's AI-native SDLC playbook keeps intent.md ──
     // A Claude Code user who followed the playbook has intent/<feature>/intent.md with spec.md
     // committed beside it, and no root file, and /preflight refused that repository. The guards:

@@ -5,7 +5,8 @@
  * listed heading must change what the parser reads, and the aliases must be listed.
  */
 import { describe, expect, it } from 'vitest';
-import { parseIntentMarkdown, PARSED_SECTION_HEADINGS, readSectionHeadings, SECTION_ALIASES } from './local-reader';
+import { SECTION_ALIASES } from '../../intentspec-format/normalize';
+import { parseIntentMarkdown, PARSED_SECTION_HEADINGS, readSectionHeadings } from './local-reader';
 import { carryAuthorContent } from './author-content';
 import { STAND_IN_HEADINGS } from '../../intentspec-format/standInHeadings';
 
