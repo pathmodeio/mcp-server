@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.48.1 (2026-12-24)
+
+An agent now sees the scope a file declares in its frontmatter. Reconnect MCP clients after updating.
+
+- The server reads `scope` from the frontmatter, where IntentSpec defines it. Before, it read only a `## Scope` section, so an agent wasn't told what a hand-written file put out of scope.
+- When a file has both and they differ, the frontmatter is the one in effect. If your frontmatter scope is out of date, correct or remove it.
+- A local save leaves an unchanged scope in the frontmatter. If the save removes a `## Scope` section that wasn't in effect, it says so.
+
 ## 1.48.0 (2026-12-24)
 
 Save an intent from a client that doesn't say which folder is open, such as Google Antigravity. Reconnect MCP clients after updating.

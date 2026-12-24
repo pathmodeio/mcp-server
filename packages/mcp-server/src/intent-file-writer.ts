@@ -1,9 +1,11 @@
 import { createHash } from 'crypto';
+import { isDeepStrictEqual } from 'util';
 import { canonicalRepoBodySnapshot } from '../../intentspec-format/repoBodySnapshot';
+import { readFrontmatterScope } from '../../intentspec-format/scope';
 import { carryAuthorContent } from './author-content';
 import { carryAuthorFrontmatter } from './author-frontmatter';
 import { formatIntentMd, renderConfirmationsSection, spliceConfirmationsSection, type IntentFields } from './intent-compiler';
-import { parseIntentMarkdown, type LocalIntent } from './local-reader';
+import { parseFrontmatter, parseIntentMarkdown, type LocalIntent } from './local-reader';
 import { computeReadinessVerdict, formatReadinessFrontmatter, type ReadinessVerdict } from './readiness';
 
 /**
@@ -119,11 +121,24 @@ export interface RenderedIntentFile {
     syncedFields?: Record<string, string>;
 }
 
+/** Whether the file being replaced already declares this scope in its frontmatter, where a local
+ *  save keeps it. Moving it to `## Scope` would hide it from tools that read only the standard. */
+function scopeStaysInFrontmatter(input: RenderIntentFileInput): boolean {
+    if (!input.keepAuthorFrontmatter || input.previous == null || !input.fields.scope) return false;
+    try {
+        const declared = readFrontmatterScope(parseFrontmatter(input.previous).data.scope);
+        return !!declared && isDeepStrictEqual(declared, readFrontmatterScope(input.fields.scope));
+    } catch {
+        return false;
+    }
+}
+
 export function renderIntentFile(input: RenderIntentFileInput): RenderedIntentFile {
     const verdict = computeReadinessVerdict(input.fields);
+    const fields = scopeStaysInFrontmatter(input) ? { ...input.fields, scope: undefined } : input.fields;
     const render = (syncedBody?: string, syncedFields?: Record<string, string>) => {
         let content = formatIntentMd(
-            { ...input.fields, id: input.id },
+            { ...fields, id: input.id },
             {
                 version: input.version,
                 status: input.status,

@@ -148,6 +148,25 @@ for (const [name, lines, code, expected] of [
     });
 }
 
+// 2.9.0 let a frontmatter list beat its section, the reverse of the spec and the GitHub Action, and
+// accepted frontmatter that never ends.
+for (const [name, content, expected, says] of [
+    ['reads a section list before the frontmatter list',
+        '---\nid: x\nstatus: draft\nobjective: o\noutcomes: [a]\nevidence:\n  - {type: metric, excerpt: e, anchors: ["outcome:1"]}\n---\n## Outcomes\n- one\n- two\n', 0, 'valid IntentSpec'],
+    ['rejects an anchor past the end of the section list',
+        '---\nid: x\nstatus: draft\nobjective: o\noutcomes: [a, b]\nevidence:\n  - {type: metric, excerpt: e, anchors: ["outcome:1"]}\n---\n## Outcomes\n- one\n', 1, 'does not resolve'],
+    ['rejects frontmatter that is never closed',
+        '---\nid: x\nstatus: draft\nobjective: o\noutcomes: [a]\n', 1, 'not closed'],
+]) {
+    check(`validate ${name}`, () => {
+        const file = path.join(mkdtempSync(path.join(tmpdir(), 'pathmode-validate-')), 'intent.md');
+        writeFileSync(file, content);
+        const result = run(['validate', file]);
+        assert(result.code === expected, `exit ${result.code}, expected ${expected}: ${result.out.trim()}`);
+        assert(result.out.includes(says), `output missing ${says}: ${result.out.trim()}`);
+    });
+}
+
 check('validate reports a missing file (exit 1)', () => {
     const { code, out } = run(['validate', 'does-not-exist.md']);
     assert(code === 1, `exit ${code}, expected 1`);

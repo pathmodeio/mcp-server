@@ -17,6 +17,7 @@ import { intentFolderFiles } from './intent-file-location';
 import { isGeneratedCaption } from '../../intentspec-format/serializeIntentMd';
 import { productChoiceContextFromFrontmatter } from '../../intentspec-format/briefChoices';
 import { standInHeadingsIn } from '../../intentspec-format/standInHeadings';
+import { readFrontmatterScope } from '../../intentspec-format/scope';
 import type { OutcomeMeasurementDefinition } from './api-client';
 
 /**
@@ -480,7 +481,7 @@ export function parseIntentMarkdown(content: string, fallbackId = 'intent'): Loc
             return all;
         })(),
         healthMetrics: preferListThenFrontmatter(sections, 'Health Metrics', data.healthMetrics),
-        scope: extractScope(sections) || undefined,
+        scope: readFrontmatterScope(data.scope) ?? (extractScope(sections) || undefined),
         verification,
         confirmations: extractConfirmations(sections),
         context: productChoiceContextFromFrontmatter(data),
@@ -664,6 +665,7 @@ const LIST_FIELD_FRONTMATTER: Readonly<Record<string, string>> = {
  *   - an alias is shadowed by any heading tried before it for the same field, so a file with both
  *     `## Objective` and `## Problem` reads the first and never the second;
  *   - a frontmatter objective shadows every objective heading (the scalar precedence);
+ *   - a frontmatter scope shadows `## Scope`, which the standard does not define;
  *   - frontmatter shadows a list field's section when that section holds no list item
  *     (listSectionWins), so a prose `## Proposed outcome` beside frontmatter `outcomes` is unread.
  * Edge Cases and Verification apply their own frontmatter rules and have no aliases; the writer
@@ -675,6 +677,7 @@ export function readSectionHeadings(content: string): Set<string> {
     const read = new Set<string>();
     for (const heading of FIELD_HEADINGS) {
         if (heading === 'Objective' && data.objective) continue;
+        if (heading === 'Scope' && readFrontmatterScope(data.scope)) continue;
         const listKey = LIST_FIELD_FRONTMATTER[heading];
         if (listKey && !listSectionWins(sections, heading, data[listKey])) continue;
         const from = headingReadFor(sections, heading);

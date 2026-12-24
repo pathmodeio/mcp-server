@@ -6,12 +6,12 @@
     "url": "https://github.com/pathmodeio/mcp-server",
     "source": "github"
   },
-  "version": "1.48.0",
+  "version": "1.48.1",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@pathmode/mcp-server",
-      "version": "1.48.0",
+      "version": "1.48.1",
       "transport": {
         "type": "stdio"
       },

@@ -11269,48 +11269,8 @@ const api_client_1 = __nccwpck_require__(7475);
 const login_1 = __nccwpck_require__(2430);
 const anchors_1 = __nccwpck_require__(722);
 const unknownFields_1 = __nccwpck_require__(8643);
+const normalize_1 = __nccwpck_require__(4240);
 const program = new commander_1.Command();
-/**
- * The open IntentSpec schema historically described YAML frontmatter, while the
- * local MCP writer deliberately keeps the editable specification in Markdown
- * sections. Validate either representation through the same schema: explicit
- * frontmatter remains authoritative (including invalid values), and parsed body
- * sections only fill fields that were omitted from frontmatter.
- *
- * A body section fills a field only when it actually carried one. The parser is
- * total — a missing `## Objective` reads back as `''` and missing `## Outcomes`
- * as `[]` — so filling unconditionally handed the schema a present-but-empty
- * value and `required` was satisfied by nothing. A spec with no outcomes in
- * either representation validated clean. Absent in both must stay absent, so the
- * schema can name the field, which is the same rule constraints, edge cases, and
- * health metrics already follow below.
- */
-function buildValidationSubject(content) {
-    const { data } = (0, local_reader_1.parseFrontmatter)(content);
-    const parsed = (0, local_reader_1.parseIntentMarkdown)(content);
-    const outcomes = parsed.outcomes.map(outcome => typeof outcome === 'string' ? outcome : outcome.text);
-    // An empty frontmatter list yields to a section that has items (SPEC.md section 2).
-    const holdsItems = (field) => Object.prototype.hasOwnProperty.call(data, field)
-        && !(Array.isArray(data[field]) && data[field].length === 0);
-    return {
-        ...data,
-        ...(!Object.prototype.hasOwnProperty.call(data, 'objective') && parsed.objective
-            ? { objective: parsed.objective }
-            : {}),
-        ...(!holdsItems('outcomes') && outcomes.length > 0
-            ? { outcomes }
-            : {}),
-        ...(!holdsItems('constraints') && parsed.constraints.length > 0
-            ? { constraints: parsed.constraints }
-            : {}),
-        ...(!holdsItems('edgeCases') && parsed.edgeCases.length > 0
-            ? { edgeCases: parsed.edgeCases }
-            : {}),
-        ...(!holdsItems('healthMetrics') && parsed.healthMetrics.length > 0
-            ? { healthMetrics: parsed.healthMetrics }
-            : {}),
-    };
-}
 // Detect the GitHub ACTION invocation specifically: action.yml runs dist/index.js with no
 // argv and passes INPUT_FILE through the environment. The old check keyed on GITHUB_ACTIONS
 // alone, which is set for EVERY step of every workflow, so `pathmode preflight <path>` inside
@@ -11337,13 +11297,20 @@ const validateIntent = async (file) => {
     }
     try {
         const content = fs_1.default.readFileSync(filePath, 'utf-8');
-        const data = buildValidationSubject(content);
+        // Validation applies to the normalized model, not the file, as in the GitHub Action.
+        const normalized = (0, normalize_1.normalizeIntentMd)(content);
+        if (!normalized.ok) {
+            console.error(chalk_1.default.red(`\u274C Invalid IntentSpec: ${file}`));
+            console.error(chalk_1.default.yellow(`- ${normalized.error}`));
+            process.exit(1);
+        }
+        const data = normalized.doc;
         const schema = JSON.parse(fs_1.default.readFileSync(path_1.default.join(__dirname, 'schema.json'), 'utf-8'));
         const ajv = new ajv_1.default({ allErrors: true });
         const validate = ajv.compile(schema);
         const valid = validate(data);
         // Warnings only: an unknown field never changes the verdict or the exit code.
-        for (const warning of (0, unknownFields_1.unknownFieldWarnings)((0, local_reader_1.parseFrontmatter)(content).data)) {
+        for (const warning of (0, unknownFields_1.unknownFieldWarnings)(data)) {
             console.warn(chalk_1.default.yellow(`\u26A0 ${warning}`));
         }
         const anchorErrors = valid ? (0, anchors_1.resolveAnchorErrors)(data) : [];
@@ -11862,6 +11829,132 @@ async function verifyAndSaveLogin({ apiKey, apiUrl, workspaceId: typedWorkspaceI
     }
     console.log(chalk_1.default.green('Configuration saved to ~/.pathmode/config.json'));
     return true;
+}
+
+
+/***/ }),
+
+/***/ 4240:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+"use strict";
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.normalizeIntentMd = normalizeIntentMd;
+const local_reader_1 = __nccwpck_require__(8963);
+/**
+ * Markdown IntentSpec -> the model that `validate` checks, per SPEC.md section 2.
+ *
+ * A port of the reference implementation (packages/intentspec/conformance/normalize.mjs), which is
+ * the source of truth: edit it there first. normalize.test.ts holds the two together.
+ *
+ * `validate` used to fill a field from its section only when the frontmatter had none, the reverse
+ * of the spec for lists. So up to 2.9.0 it checked different outcomes from the GitHub Action, and
+ * the two could disagree about the same file. The richer parser behind `preflight` is not used
+ * here: it also reads prose, which the spec does not.
+ */
+const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---\s*(?:\r?\n)?([\s\S]*)$/;
+/** Fences first, then comments: a `<!--` inside a fence must not open a comment that eats prose. */
+function stripNonContent(body) {
+    const out = [];
+    let fence = null;
+    for (const line of body.split('\n')) {
+        const marker = line.match(/^\s*(`{3,}|~{3,})/);
+        if (marker) {
+            const char = marker[1][0];
+            const len = marker[1].length;
+            if (!fence)
+                fence = { char, len };
+            else if (char === fence.char && len >= fence.len)
+                fence = null;
+            continue;
+        }
+        if (!fence)
+            out.push(line);
+    }
+    const withoutComments = out.join('\n').replace(/<!--[\s\S]*?-->/g, '');
+    const dangling = withoutComments.indexOf('<!--');
+    return dangling === -1 ? withoutComments : withoutComments.slice(0, dangling);
+}
+function splitSections(body) {
+    const sections = new Map();
+    let current = null;
+    for (const line of body.split('\n')) {
+        const heading = (0, local_reader_1.sectionHeading)(line);
+        if (heading !== null) {
+            current = [];
+            sections.set(heading, current);
+            continue;
+        }
+        if (/^#\s+/.test(line)) {
+            current = null;
+            continue;
+        }
+        if (current)
+            current.push(line);
+    }
+    return sections;
+}
+const HEADING_ALIASES = {
+    Objective: ['Problem', 'Why'],
+    Outcomes: ['Proposed outcome'],
+};
+function sectionOf(sections, heading) {
+    const from = [heading, ...(HEADING_ALIASES[heading] ?? [])].find(candidate => sections.has(candidate));
+    return from === undefined ? [] : sections.get(from);
+}
+function listOf(sections, heading) {
+    return sectionOf(sections, heading)
+        .filter(line => /^\s*[-*]\s/.test(line))
+        .map(line => line.replace(/^\s*[-*]\s+(\[.\]\s+)?/, '').trim())
+        .filter(Boolean);
+}
+function edgeCasesOf(sections) {
+    return listOf(sections, 'Edge Cases').flatMap(item => {
+        const pair = item.match(/^\*\*(.+?)\*\*:\s*(.+)$/) ?? item.match(/^(.+?)\s*(?:->|→|:)\s*(.+)$/);
+        return pair ? [{ scenario: pair[1].trim(), expectedBehavior: pair[2].trim() }] : [];
+    });
+}
+function normalizeIntentMd(content) {
+    const text = content.replace(/^\uFEFF/, '');
+    let frontmatter = {};
+    let body = text;
+    if (/^---\r?\n/.test(text)) {
+        const match = text.match(FRONTMATTER_RE);
+        if (!match)
+            return { ok: false, error: 'frontmatter is not closed by a --- delimiter' };
+        try {
+            // The guarded parser: it refuses executable front matter, huge files and alias bombs.
+            const { data } = (0, local_reader_1.parseFrontmatter)(`---\n${match[1]}\n---\n`);
+            if (data && typeof data === 'object' && !Array.isArray(data))
+                frontmatter = data;
+        }
+        catch (e) {
+            return { ok: false, error: `frontmatter is not valid YAML: ${e.message}` };
+        }
+        body = match[2] ?? '';
+    }
+    const clean = stripNonContent(body);
+    const sections = splitSections(clean);
+    const doc = { ...frontmatter };
+    const title = frontmatter.title ?? frontmatter.userGoal ?? clean.match(/^#\s+(.+)$/m)?.[1].trim();
+    if (title)
+        doc.title = title;
+    // Scalars: frontmatter wins. Lists: a section that yields items wins.
+    const objective = sectionOf(sections, 'Objective').join('\n').trim();
+    if (!doc.objective && objective)
+        doc.objective = objective;
+    for (const [field, items] of [
+        ['outcomes', listOf(sections, 'Outcomes')],
+        ['constraints', listOf(sections, 'Constraints')],
+        ['healthMetrics', listOf(sections, 'Health Metrics')],
+        ['edgeCases', edgeCasesOf(sections)],
+        ['verification', listOf(sections, 'Verification')],
+    ]) {
+        if (items.length)
+            doc[field] = items;
+    }
+    return { ok: true, doc };
 }
 
 
@@ -12578,6 +12671,41 @@ function intakeReviewForExport(spec) {
     if (!context.intake && !context.intakeReview)
         return undefined;
     return intakeReviewPending(spec) ? {} : { anchor: intakeReviewAnchor(spec) };
+}
+
+
+/***/ }),
+
+/***/ 8720:
+/***/ ((__unused_webpack_module, exports) => {
+
+"use strict";
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.readFrontmatterScope = readFrontmatterScope;
+function items(value) {
+    const list = Array.isArray(value) ? value : [value];
+    return list.filter((item) => typeof item === 'string').map(item => item.trim()).filter(Boolean);
+}
+/**
+ * The scope a file's frontmatter declares, or undefined when it names nothing.
+ *
+ * Frontmatter is the only place IntentSpec v1.2 defines `scope`, so it wins over a `## Scope`
+ * section, which is Pathmode's own rendering. Until 2026-12-24 the MCP reader ignored it and the
+ * browser reader let the section win, so an agent could be told a different boundary than the file
+ * declared, or none. A bare string where a list belongs is read as one item: it is invalid, but
+ * dropping it would lift a limit the author wrote.
+ */
+function readFrontmatterScope(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value))
+        return undefined;
+    const { inScope, outOfScope } = value;
+    const scope = {};
+    if (items(inScope).length)
+        scope.inScope = items(inScope);
+    if (items(outOfScope).length)
+        scope.outOfScope = items(outOfScope);
+    return scope.inScope || scope.outOfScope ? scope : undefined;
 }
 
 
@@ -13404,6 +13532,7 @@ const intent_file_location_1 = __nccwpck_require__(8848);
 const serializeIntentMd_1 = __nccwpck_require__(229);
 const briefChoices_1 = __nccwpck_require__(8742);
 const standInHeadings_1 = __nccwpck_require__(9176);
+const scope_1 = __nccwpck_require__(8720);
 /**
  * The ONLY front matter parser in the CLI and MCP server. Every `matter()` call routes through
  * here; do not call gray-matter directly.
@@ -13746,7 +13875,7 @@ function parseIntentMarkdown(content, fallbackId = 'intent') {
             return all;
         })(),
         healthMetrics: preferListThenFrontmatter(sections, 'Health Metrics', data.healthMetrics),
-        scope: extractScope(sections) || undefined,
+        scope: (0, scope_1.readFrontmatterScope)(data.scope) ?? (extractScope(sections) || undefined),
         verification,
         confirmations: extractConfirmations(sections),
         context: (0, briefChoices_1.productChoiceContextFromFrontmatter)(data),
@@ -13932,6 +14061,7 @@ const LIST_FIELD_FRONTMATTER = {
  *   - an alias is shadowed by any heading tried before it for the same field, so a file with both
  *     `## Objective` and `## Problem` reads the first and never the second;
  *   - a frontmatter objective shadows every objective heading (the scalar precedence);
+ *   - a frontmatter scope shadows `## Scope`, which the standard does not define;
  *   - frontmatter shadows a list field's section when that section holds no list item
  *     (listSectionWins), so a prose `## Proposed outcome` beside frontmatter `outcomes` is unread.
  * Edge Cases and Verification apply their own frontmatter rules and have no aliases; the writer
@@ -13943,6 +14073,8 @@ function readSectionHeadings(content) {
     const read = new Set();
     for (const heading of FIELD_HEADINGS) {
         if (heading === 'Objective' && data.objective)
+            continue;
+        if (heading === 'Scope' && (0, scope_1.readFrontmatterScope)(data.scope))
             continue;
         const listKey = LIST_FIELD_FRONTMATTER[heading];
         if (listKey && !listSectionWins(sections, heading, data[listKey]))
@@ -40703,7 +40835,7 @@ var nl_js_1 = __nccwpck_require__(7380);
 Object.defineProperty(exports, "nl", ({ enumerable: true, get: function () { return __importDefault(nl_js_1).default; } }));
 var nn_js_1 = __nccwpck_require__(838);
 Object.defineProperty(exports, "nn", ({ enumerable: true, get: function () { return __importDefault(nn_js_1).default; } }));
-var no_js_1 = __nccwpck_require__(5223);
+var no_js_1 = __nccwpck_require__(7604);
 Object.defineProperty(exports, "no", ({ enumerable: true, get: function () { return __importDefault(no_js_1).default; } }));
 var ota_js_1 = __nccwpck_require__(3788);
 Object.defineProperty(exports, "ota", ({ enumerable: true, get: function () { return __importDefault(ota_js_1).default; } }));
@@ -42824,7 +42956,7 @@ module.exports = exports.default;
 
 /***/ }),
 
-/***/ 5223:
+/***/ 7604:
 /***/ (function(module, exports, __nccwpck_require__) {
 
 "use strict";
@@ -46698,7 +46830,7 @@ var __importStar = (this && this.__importStar) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.deepPartial = deepPartial;
-const visit_js_1 = __nccwpck_require__(7604);
+const visit_js_1 = __nccwpck_require__(5223);
 const schemas = __importStar(__nccwpck_require__(759));
 /** Returns a copy of the schema with every nested object's properties made optional. */
 function deepPartial(schema) {
@@ -47915,7 +48047,7 @@ Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.input = input;
 exports.output = output;
 const util_js_1 = __nccwpck_require__(1014);
-const visit_js_1 = __nccwpck_require__(7604);
+const visit_js_1 = __nccwpck_require__(5223);
 const schemas = __importStar(__nccwpck_require__(759));
 /** Appends a pipe's own checks to the side that replaces it, mirroring how `.check()` clones. */
 function withChecks(side, checks) {
@@ -60629,7 +60761,7 @@ exports.version = {
 
 /***/ }),
 
-/***/ 7604:
+/***/ 5223:
 /***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
 
 "use strict";
@@ -71350,7 +71482,7 @@ module.exports = /*#__PURE__*/JSON.parse('{"$schema":"http://json-schema.org/dra
 /***/ ((module) => {
 
 "use strict";
-module.exports = {"rE":"2.9.0"};
+module.exports = {"rE":"2.9.1"};
 
 /***/ })
 

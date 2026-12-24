@@ -2635,8 +2635,11 @@ async function performIntentSave(
                 ...(keptAuthorContent.length
                     ? ['', 'Kept from the file, unchanged, because no spec field holds it:', ...keptAuthorContent.map(x => `  - ${x.slice(0, 80)}`)]
                     : []),
-                ...(droppedAuthorContent.length
-                    ? ['', 'Removed from the file, because this save left empty the field it would now be read as:', ...droppedAuthorContent.map(x => `  - ## ${x.slice(0, 80)}`)]
+                ...(droppedAuthorContent.some(x => x !== 'Scope')
+                    ? ['', 'Removed from the file, because this save left empty the field it would now be read as:', ...droppedAuthorContent.filter(x => x !== 'Scope').map(x => `  - ## ${x.slice(0, 80)}`)]
+                    : []),
+                ...(droppedAuthorContent.includes('Scope')
+                    ? ['', 'Removed the previous `## Scope` section, which was not in effect: the frontmatter `scope` was. If the section held a limit you meant, add it to the scope.']
                     : []),
                 ...(lostMeasurements.length
                     ? ['', 'Measurement recipes removed, because no outcome has this text any more. Send the recipe with the reworded outcome to keep it:', ...lostMeasurements.map(x => `  - ${x.slice(0, 80)}`)]

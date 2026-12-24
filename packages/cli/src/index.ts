@@ -24,54 +24,9 @@ import { PathmodeClient, loadConfig, type PathmodeConfig } from './api-client';
 import { verifyAndSaveLogin } from './login';
 import { resolveAnchorErrors } from '../../intentspec-format/anchors';
 import { unknownFieldWarnings } from '../../intentspec-format/unknownFields';
+import { normalizeIntentMd } from './normalize';
 
 const program = new Command();
-
-/**
- * The open IntentSpec schema historically described YAML frontmatter, while the
- * local MCP writer deliberately keeps the editable specification in Markdown
- * sections. Validate either representation through the same schema: explicit
- * frontmatter remains authoritative (including invalid values), and parsed body
- * sections only fill fields that were omitted from frontmatter.
- *
- * A body section fills a field only when it actually carried one. The parser is
- * total — a missing `## Objective` reads back as `''` and missing `## Outcomes`
- * as `[]` — so filling unconditionally handed the schema a present-but-empty
- * value and `required` was satisfied by nothing. A spec with no outcomes in
- * either representation validated clean. Absent in both must stay absent, so the
- * schema can name the field, which is the same rule constraints, edge cases, and
- * health metrics already follow below.
- */
-function buildValidationSubject(content: string): Record<string, unknown> {
-    const { data } = parseFrontmatter(content);
-    const parsed = parseIntentMarkdown(content);
-    const outcomes = parsed.outcomes.map(outcome =>
-        typeof outcome === 'string' ? outcome : outcome.text
-    );
-
-    // An empty frontmatter list yields to a section that has items (SPEC.md section 2).
-    const holdsItems = (field: string) => Object.prototype.hasOwnProperty.call(data, field)
-        && !(Array.isArray(data[field]) && data[field].length === 0);
-
-    return {
-        ...data,
-        ...(!Object.prototype.hasOwnProperty.call(data, 'objective') && parsed.objective
-            ? { objective: parsed.objective }
-            : {}),
-        ...(!holdsItems('outcomes') && outcomes.length > 0
-            ? { outcomes }
-            : {}),
-        ...(!holdsItems('constraints') && parsed.constraints.length > 0
-            ? { constraints: parsed.constraints }
-            : {}),
-        ...(!holdsItems('edgeCases') && parsed.edgeCases.length > 0
-            ? { edgeCases: parsed.edgeCases }
-            : {}),
-        ...(!holdsItems('healthMetrics') && parsed.healthMetrics.length > 0
-            ? { healthMetrics: parsed.healthMetrics }
-            : {}),
-    };
-}
 
 // Detect the GitHub ACTION invocation specifically: action.yml runs dist/index.js with no
 // argv and passes INPUT_FILE through the environment. The old check keyed on GITHUB_ACTIONS
@@ -103,7 +58,14 @@ const validateIntent = async (file: string) => {
 
     try {
         const content = fs.readFileSync(filePath, 'utf-8');
-        const data = buildValidationSubject(content);
+        // Validation applies to the normalized model, not the file, as in the GitHub Action.
+        const normalized = normalizeIntentMd(content);
+        if (!normalized.ok) {
+            console.error(chalk.red(`\u274C Invalid IntentSpec: ${file}`));
+            console.error(chalk.yellow(`- ${normalized.error}`));
+            process.exit(1);
+        }
+        const data = normalized.doc;
 
         const schema = JSON.parse(fs.readFileSync(path.join(__dirname, 'schema.json'), 'utf-8'));
         const ajv = new Ajv({ allErrors: true });
@@ -111,7 +73,7 @@ const validateIntent = async (file: string) => {
         const valid = validate(data);
 
         // Warnings only: an unknown field never changes the verdict or the exit code.
-        for (const warning of unknownFieldWarnings(parseFrontmatter(content).data)) {
+        for (const warning of unknownFieldWarnings(data)) {
             console.warn(chalk.yellow(`\u26A0 ${warning}`));
         }
 

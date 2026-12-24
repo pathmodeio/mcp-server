@@ -141,7 +141,11 @@ export function carryAuthorContent(previous: string, next: string): CarriedAutho
             // The writer regenerates its own headings, and a heading the parser read is spec the new
             // file holds. A parsed heading it did not read holds text no field does, so it is the
             // author's, unless carrying it would make the new file read it.
-            if (WRITTEN.has(block.heading) || readBefore.has(block.heading)) continue;
+            if (WRITTEN.has(block.heading) || readBefore.has(block.heading)) {
+                // A `## Scope` the frontmatter scope overrode: the save does not keep it, so say so.
+                if (block.heading === 'Scope' && !readBefore.has('Scope') && trimBlankLines(block.lines).length) dropped.push('Scope');
+                continue;
+            }
             if (readSectionHeadings(nextWith(block)).has(block.heading)) {
                 if (trimBlankLines(block.lines).length) dropped.push(block.heading);
                 continue;
