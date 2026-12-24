@@ -16760,7 +16760,7 @@ exports.FI_ACTOR_RE = pattern(anywhere([
     'esimie', 'päällik', 'johtaj', 'potila', 'agentt', 'agentei', 'perustaj', 'omistaj',
     'vetäj', 'jäsen(?!n)', 'työntekij', 'hakij', 'ehdok', 'pelaaj', 'tuottaj', 'kuraattor',
     'opiskelij', 'oppilas', 'oppilaa', 'oppilai', 'opettaj', 'asioij', 'kauppia', 'arvioij', 'tarkastaj', 'insinöör',
-    'suunnittelij', 'markkinoij', 'rekrytoij', 'sidosryhm', 'ihmis', 'henkilöst', 'henkilökun',
+    'suunnittelij', 'analyytik', 'markkinoij', 'rekrytoij', 'sidosryhm', 'ihmis', 'henkilöst', 'henkilökun',
 ]), wholeWords(['agentin', 'agentit', 'vanhemmat', 'vanhempien', 'vanhemmille', 'vanhemmilla', 'vanhemmilta']), GIVE_TO);
 /**
  * Translates the named-subject half of ACTOR_STRUCT_RE, and is case-sensitive like it: a
@@ -16837,7 +16837,10 @@ atWordStart([
 `(?:^|[^${LETTER}])(?!(?:ei|en|et|emme|ette|eivät)(?![${LETTER}]))[${LETTER}]+\\s+(?:(?:ei|eivät)\\s+)?(?:voi|voivat|pystyy|pystyvät|kykenee|kykenevät|näkee|näkevät|saa|saavat|vastaanottaa|vastaanottavat)(?![${LETTER}])`, 
 // no longer, without X, fully, displayed, visible, notified, confirmed, enabled, disabled,
 // redirected, automated, documented, exists, persists, never, always, produces no, with no
-`(?:^|[^${LETTER}])(?:ei|eivät)\\s+(?:enää|synny|tuota|yhtään|ainuttakaan)(?![${LETTER}])`, `(?:^|[^${LETTER}])ilman\\s+[${LETTER}]`, wholeWords(['täysin', 'olemassa', 'koskaan', 'aina', 'käytössä', 'käyttöön', 'käytöstä', 'pysyy', 'pysyvät']), atWordStart([
+`(?:^|[^${LETTER}])(?:ei|eivät)\\s+(?:enää|synny|tuota|yhtään|ainuttakaan)(?![${LETTER}])`, `(?:^|[^${LETTER}])ilman\\s+[${LETTER}]`, 
+// contains only / exactly the filtered, selected or matching set ("shown" is covered by näytet and
+// näky below). Finnish has no "the", so the bare participle stands for the definite set.
+`(?:^|[^${LETTER}])sisältä(?:ä|vät)\\s+(?:vain|ainoastaan|täsmälleen|tasan)\\s+(?:(?:tällä hetkellä|parhaillaan)\\s+)?(?:suodatet(?:ut|un|tu)|valit(?:ut|un|tu)|vastaava(?:t|n)?)(?![${LETTER}])`, wholeWords(['täysin', 'olemassa', 'koskaan', 'aina', 'käytössä', 'käyttöön', 'käytöstä', 'pysyy', 'pysyvät']), atWordStart([
     'näyttä', 'näytet', 'näky', 'ilmoitet', 'ilmoitu', 'vahvistet', 'vahvistu', 'ohjataan',
     'ohjautu', 'automaat', 'automatisoi', 'dokumentoi', 'säily',
 ]));
@@ -21466,9 +21469,9 @@ function isVerificationCheckSubstantive(description) {
         return false;
     return t.split(/\s+/).filter(Boolean).length >= 3;
 }
-const ACTOR_RE = /\b(users?|customers?|clients?|teams?|developers?|admins?|administrators?|visitors?|subscribers?|buyers?|sellers?|operators?|managers?|patients?|agents?|founders?|owners?|leads?|members?|employees?|hires?|applicants?|candidates?|players?|creators?|curators?|seekers?|parents?|students?|teachers?|shoppers?|merchants?|reviewers?|engineers?|designers?|marketers?|recruiters?|stakeholders?|people|staff)\b/i;
+const ACTOR_RE = /\b(users?|customers?|clients?|teams?|developers?|admins?|administrators?|visitors?|subscribers?|buyers?|sellers?|operators?|managers?|patients?|agents?|founders?|owners?|leads?|members?|employees?|hires?|applicants?|candidates?|players?|creators?|curators?|seekers?|parents?|students?|teachers?|shoppers?|merchants?|reviewers?|engineers?|designers?|analysts?|marketers?|recruiters?|stakeholders?|people|staff)\b/i;
 const ACTOR_STRUCT_RE = /\b(enable|allow|let|help|give|empower|support)\s+[A-Za-z]|\bfor\s+[a-z]+\s+(to|who|so)\b|\b[A-Za-z]+['’]s\b|\b[A-Z][a-z]{2,}\s+(can'?t|cannot|can|could|should|needs?|wants?|struggles?|fails?|miss\w*|lose|loses)\b/;
-const PROBLEM_RE = /\b(can'?t|cannot|unable|struggl\w*|fail\w*|drop\w*|abandon\w*|miss\w*|los\w*|break\w*|broken|block\w*|confus\w*|delay\w*|bottleneck|stale|stuck|friction|painful|manual\w*|error\w*|slow|waste\w*|risk\w*)\b/i;
+const PROBLEM_RE = /\b(can'?t|cannot|unable|struggl\w*|fail\w*|drop\w*|abandon\w*|miss\w*|los\w*|break\w*|broken|block\w*|confus\w*|delay\w*|bottleneck|stale|stuck|friction|painful|manual\w*|by hand|error\w*|slow|waste\w*|risk\w*)\b/i;
 const CAPABILITY_RE = /\b(enable|allow|let|help|give|empower|provide|support|lift|raise|reduce|cut|eliminat\w*|increase|decrease|improve|streamlin\w*|automat\w*|speed up|accelerat\w*|guarantee|ensure|deliver|complete|clear|maintain|achieve|unlock|simplif\w*|consolidat\w*|surface|track|measure|see|view|access|find|understand|know|preview|schedule|resume|inspect|reorder|publish|reconcile|bulk|able to|act on)\b/i;
 const VAGUE_MARKER_RE = /\b(best[- ]in[- ]class|world[- ]class|seamless\w*|cutting[- ]edge|delight\w*|intuitive|robust|holistic|synerg\w*|revolutioniz\w*|next[- ]gen\w*|frictionless|game[- ]chang\w*|state[- ]of[- ]the[- ]art|leverage|do more|happ(y|ier|iness)|smoother|polished|magical|amazing|wow)\b/i;
 function isObjectiveSpecific(objective) {
@@ -21505,6 +21508,11 @@ const OUTCOME_CAPABILITY_RE = /\b([a-z]+s?|they|anyone|everyone)\s+(can|could|se
 const OUTCOME_STATE_RE = /\b(no longer|without\s+\w+|is fully|are fully|displays?|shows?|appears?|visible|notified|confirmed|enabled|disabled|redirected|templated|automated|documented|exists?|persists?|never|always|produces?\s+no\b|results?\s+in\s+no\b|with\s+no\b|free of)\b/i;
 // Observable changes can describe a replacement, a filtered set or a user action.
 const OUTCOME_TRANSITION_RE = /\b(replaces?\s+(?:the\s+)?(?:previous|old|prior|existing|current)\s+(?:list|results?|rows?|content|values?|entries|items?)|contains?\s+(?:only|exactly)\s+(?:the\s+)?\w+\s+(?:matching|selected|where|with)|lets?\s+(?:the\s+)?\w+\s+(?:request|download|export|open|edit|resend|cancel)\s+\w+)\b/i;
+// A set the view defines ("only the filtered rows", "only the rows currently shown"), pointed at by "the"
+// or "currently". "Only the needed rows" is a judgment, not a view. See lib/intentReadiness.ts.
+const VIEW_SET = 'filtered|selected|matching|shown|displayed';
+const OUTCOME_VIEW_SET_RE = new RegExp(`\\b(?:contains?|includes?)\\s+(?:only|exactly)\\s+` +
+    `(?:(?:\\w+\\s+){0,3}currently\\s+|the\\s+(?:(?!\\w+ly\\b)\\w+\\s+)?)(?:${VIEW_SET})\\b`, 'i');
 // A refusal counts only beside a qualifier saying which case is refused or what the refusal names:
 // "bad requests are rejected" names nothing a test could send. See lib/intentReadiness.ts.
 const OUTCOME_REFUSAL_RE = /\b(?:prevented|blocked)\b|\b(?:is|are|was|were|be|been|being|gets?|got)\s+(?:not\s+|then\s+|also\s+|still\s+|\w+ly\s+)?(?:refused|rejected)\b|\b(?:refuses?|rejects?)\b/i;
@@ -21518,7 +21526,7 @@ function isOutcomeMeasurable(text) {
         return false;
     return OUTCOME_NUMERIC_RE.test(t) || OUTCOME_WORD_NUMBER_RE.test(t) || OUTCOME_WORD_AMOUNT_RE.test(t) || OUTCOME_METRIC_RE.test(t) || OUTCOME_CAPABILITY_RE.test(t) || OUTCOME_STATE_RE.test(t)
         || (OUTCOME_REFUSAL_RE.test(t) && OUTCOME_REFUSAL_CASE_RE.test(t))
-        || OUTCOME_TRANSITION_RE.test(t)
+        || OUTCOME_TRANSITION_RE.test(t) || OUTCOME_VIEW_SET_RE.test(t)
         || finnishReadinessVocabulary_1.FI_OUTCOME_MEASURABLE_RE.test(t)
         || (finnishReadinessVocabulary_1.FI_OUTCOME_REFUSAL_RE.test(t) && finnishReadinessVocabulary_1.FI_OUTCOME_REFUSAL_CASE_RE.test(t));
 }
@@ -78618,7 +78626,7 @@ module.exports = /*#__PURE__*/JSON.parse('{"$schema":"http://json-schema.org/dra
 /***/ ((module) => {
 
 "use strict";
-module.exports = {"rE":"2.10.0"};
+module.exports = {"rE":"2.10.1"};
 
 /***/ })
 

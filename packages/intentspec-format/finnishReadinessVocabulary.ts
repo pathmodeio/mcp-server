@@ -75,7 +75,7 @@ export const FI_ACTOR_RE = pattern(
         'esimie', 'päällik', 'johtaj', 'potila', 'agentt', 'agentei', 'perustaj', 'omistaj',
         'vetäj', 'jäsen(?!n)', 'työntekij', 'hakij', 'ehdok', 'pelaaj', 'tuottaj', 'kuraattor',
         'opiskelij', 'oppilas', 'oppilaa', 'oppilai', 'opettaj', 'asioij', 'kauppia', 'arvioij', 'tarkastaj', 'insinöör',
-        'suunnittelij', 'markkinoij', 'rekrytoij', 'sidosryhm', 'ihmis', 'henkilöst', 'henkilökun',
+        'suunnittelij', 'analyytik', 'markkinoij', 'rekrytoij', 'sidosryhm', 'ihmis', 'henkilöst', 'henkilökun',
     ]),
     wholeWords(['agentin', 'agentit', 'vanhemmat', 'vanhempien', 'vanhemmille', 'vanhemmilla', 'vanhemmilta']),
     GIVE_TO,
@@ -179,6 +179,9 @@ export const FI_OUTCOME_MEASURABLE_RE = pattern(
     // redirected, automated, documented, exists, persists, never, always, produces no, with no
     `(?:^|[^${LETTER}])(?:ei|eivät)\\s+(?:enää|synny|tuota|yhtään|ainuttakaan)(?![${LETTER}])`,
     `(?:^|[^${LETTER}])ilman\\s+[${LETTER}]`,
+    // contains only / exactly the filtered, selected or matching set ("shown" is covered by näytet and
+    // näky below). Finnish has no "the", so the bare participle stands for the definite set.
+    `(?:^|[^${LETTER}])sisältä(?:ä|vät)\\s+(?:vain|ainoastaan|täsmälleen|tasan)\\s+(?:(?:tällä hetkellä|parhaillaan)\\s+)?(?:suodatet(?:ut|un|tu)|valit(?:ut|un|tu)|vastaava(?:t|n)?)(?![${LETTER}])`,
     wholeWords(['täysin', 'olemassa', 'koskaan', 'aina', 'käytössä', 'käyttöön', 'käytöstä', 'pysyy', 'pysyvät']),
     atWordStart([
         'näyttä', 'näytet', 'näky', 'ilmoitet', 'ilmoitu', 'vahvistet', 'vahvistu', 'ohjataan',

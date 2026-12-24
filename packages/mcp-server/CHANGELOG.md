@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.49.1 (2026-12-24)
+
+Preflight accepts the examples the IntentSpec specification gives as good. Nothing that passed before fails now. Reconnect MCP clients after updating.
+
+- An objective that says somebody does the work "by hand" names a problem, as "manually" already did. "Analyst" counts as somebody affected, in English and Finnish.
+- An outcome counts as measurable when something contains or includes only, or exactly, what a filter, a selection or the screen holds, such as "the currently filtered rows" or "the rows currently shown", in English and Finnish. "Only the required steps" still doesn't, because nothing says which steps those are.
+
 ## 1.49.0 (2026-12-24)
 
 The server reads `intent.md` by the rules of IntentSpec v1.3 and names the text it does not read. Saves and pulls no longer drop text without saying so. Some files that passed preflight will fail until their lists are written as lists. Reconnect MCP clients after updating.
