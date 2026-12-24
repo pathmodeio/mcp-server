@@ -1,5 +1,7 @@
 # @pathmode/mcp-server
 
+[![pathmodeio/mcp-server MCP server](https://glama.ai/mcp/servers/pathmodeio/mcp-server/badges/score.svg)](https://glama.ai/mcp/servers/pathmodeio/mcp-server)
+
 Find the product decisions a request leaves open, before your coding agent builds. A deterministic
 preflight: six calibrated checks, keyless, no model call.
 
