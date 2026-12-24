@@ -11,8 +11,10 @@
     "smoke": "node scripts/smoke-keyless-mcp.mjs && node scripts/smoke-agent-connect.mjs && node scripts/smoke-revision-sync.mjs && node scripts/smoke-cli.mjs"
   },
   "devDependencies": {
+    "@types/js-yaml": "^4.0.9",
     "@types/node": "^25.1.0",
     "gray-matter": "^4.0.3",
+    "js-yaml": "^4.3.1",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12",
