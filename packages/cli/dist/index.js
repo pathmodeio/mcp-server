@@ -11267,6 +11267,8 @@ const path_1 = __importDefault(__nccwpck_require__(6928));
 const ajv_1 = __importDefault(__nccwpck_require__(2463));
 const api_client_1 = __nccwpck_require__(7475);
 const login_1 = __nccwpck_require__(2430);
+const anchors_1 = __nccwpck_require__(722);
+const unknownFields_1 = __nccwpck_require__(8643);
 const program = new commander_1.Command();
 /**
  * The open IntentSpec schema historically described YAML frontmatter, while the
@@ -11287,21 +11289,24 @@ function buildValidationSubject(content) {
     const { data } = (0, local_reader_1.parseFrontmatter)(content);
     const parsed = (0, local_reader_1.parseIntentMarkdown)(content);
     const outcomes = parsed.outcomes.map(outcome => typeof outcome === 'string' ? outcome : outcome.text);
+    // An empty frontmatter list yields to a section that has items (SPEC.md section 2).
+    const holdsItems = (field) => Object.prototype.hasOwnProperty.call(data, field)
+        && !(Array.isArray(data[field]) && data[field].length === 0);
     return {
         ...data,
         ...(!Object.prototype.hasOwnProperty.call(data, 'objective') && parsed.objective
             ? { objective: parsed.objective }
             : {}),
-        ...(!Object.prototype.hasOwnProperty.call(data, 'outcomes') && outcomes.length > 0
+        ...(!holdsItems('outcomes') && outcomes.length > 0
             ? { outcomes }
             : {}),
-        ...(!Object.prototype.hasOwnProperty.call(data, 'constraints') && parsed.constraints.length > 0
+        ...(!holdsItems('constraints') && parsed.constraints.length > 0
             ? { constraints: parsed.constraints }
             : {}),
-        ...(!Object.prototype.hasOwnProperty.call(data, 'edgeCases') && parsed.edgeCases.length > 0
+        ...(!holdsItems('edgeCases') && parsed.edgeCases.length > 0
             ? { edgeCases: parsed.edgeCases }
             : {}),
-        ...(!Object.prototype.hasOwnProperty.call(data, 'healthMetrics') && parsed.healthMetrics.length > 0
+        ...(!holdsItems('healthMetrics') && parsed.healthMetrics.length > 0
             ? { healthMetrics: parsed.healthMetrics }
             : {}),
     };
@@ -11337,7 +11342,12 @@ const validateIntent = async (file) => {
         const ajv = new ajv_1.default({ allErrors: true });
         const validate = ajv.compile(schema);
         const valid = validate(data);
-        if (valid) {
+        // Warnings only: an unknown field never changes the verdict or the exit code.
+        for (const warning of (0, unknownFields_1.unknownFieldWarnings)((0, local_reader_1.parseFrontmatter)(content).data)) {
+            console.warn(chalk_1.default.yellow(`\u26A0 ${warning}`));
+        }
+        const anchorErrors = valid ? (0, anchors_1.resolveAnchorErrors)(data) : [];
+        if (valid && anchorErrors.length === 0) {
             console.log(chalk_1.default.green(`\u2705 ${file} is a valid IntentSpec!`));
             process.exit(0);
         }
@@ -11347,6 +11357,7 @@ const validateIntent = async (file) => {
                 const errorPath = err.instancePath || err.dataPath || 'Root';
                 console.error(chalk_1.default.yellow(`- ${errorPath} ${err.message}`));
             });
+            anchorErrors.forEach(error => console.error(chalk_1.default.yellow(`- ${error}`)));
             process.exit(1);
         }
     }
@@ -11851,6 +11862,66 @@ async function verifyAndSaveLogin({ apiKey, apiUrl, workspaceId: typedWorkspaceI
     }
     console.log(chalk_1.default.green('Configuration saved to ~/.pathmode/config.json'));
     return true;
+}
+
+
+/***/ }),
+
+/***/ 722:
+/***/ ((__unused_webpack_module, exports) => {
+
+"use strict";
+
+// Anchor resolution for IntentSpec evidence, beyond the schema's pattern check:
+// anchors must point at sections that exist. Mirrors the check in
+// validate-intentspec-action (src/index.ts) so the browser validator and CI
+// return the same verdict on the same spec.
+//
+// The Pathmode CLI runs this same function. The two implementations are held together by public/intentspec.anchors-corpus.json:
+// intentspecAnchorsCorpus.test.ts runs it through this function, the action's
+// test/run.js runs the same file through its CLI, and the action's weekly drift job
+// re-fetches it from intentspec.org. Change the behavior here and that corpus has to
+// change too, which is what makes the action's tests go red.
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.resolveAnchorErrors = resolveAnchorErrors;
+const INDEXED_SECTIONS = {
+    outcome: 'outcomes',
+    edgeCase: 'edgeCases',
+    constraint: 'constraints',
+    healthMetric: 'healthMetrics',
+};
+function resolveAnchorErrors(data) {
+    const errors = [];
+    if (data === null || typeof data !== 'object')
+        return errors;
+    const spec = data;
+    const evidence = Array.isArray(spec.evidence) ? spec.evidence : [];
+    const lengthOf = (section) => {
+        const value = spec[INDEXED_SECTIONS[section]];
+        return Array.isArray(value) ? value.length : 0;
+    };
+    evidence.forEach((item, i) => {
+        const anchors = Array.isArray(item?.anchors) ? item.anchors : [];
+        anchors.forEach((anchor) => {
+            if (typeof anchor !== 'string')
+                return;
+            if (anchor === 'objective' || anchor === 'userGoal') {
+                if (!spec[anchor]) {
+                    errors.push(`/evidence/${i}/anchors "${anchor}" targets a field that is not present in this spec`);
+                }
+                return;
+            }
+            const match = anchor.match(/^(outcome|edgeCase|constraint|healthMetric):(\d+)$/);
+            if (!match)
+                return; // format itself is enforced by the schema
+            const [, section, index] = match;
+            const count = lengthOf(section);
+            if (Number(index) >= count) {
+                errors.push(`/evidence/${i}/anchors "${anchor}" does not resolve: this spec has ${count} ${section} entr${count === 1 ? 'y' : 'ies'}`);
+            }
+        });
+    });
+    return errors;
 }
 
 
@@ -12539,7 +12610,7 @@ function intakeReviewForExport(spec) {
  * the results in as plain data.
  */
 Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.INTENT_MD_SECTION_HEADINGS = exports.GENERATED_CAPTIONS = exports.VERIFICATION_NOT_DEFINED_CAPTION = exports.VERIFICATION_FEEDBACK_CAPTION = exports.CLAIM_JUDGMENT_GUIDANCE = void 0;
+exports.INTENT_MD_SECTION_HEADINGS = exports.GENERATED_CAPTIONS = exports.VERIFICATION_NOT_DEFINED_CAPTION = exports.VERIFICATION_FEEDBACK_CAPTION = exports.INTENT_MD_FRONTMATTER_KEYS = exports.CLAIM_JUDGMENT_GUIDANCE = void 0;
 exports.renderClaimJudgmentSummary = renderClaimJudgmentSummary;
 exports.renderOutcomeMeasurementDefinition = renderOutcomeMeasurementDefinition;
 exports.toSerializableChecks = toSerializableChecks;
@@ -12716,8 +12787,11 @@ function renderConfirmationsBody(records) {
 const FRONTMATTER_ORDER = [
     'id', 'version', 'status', 'readiness', 'source', 'specVersion', 'repoBodyRevision', 'syncedBody', 'syncedFields',
     'origin', 'authorization', 'authorizationNote', 'outcomeMeasurements', 'productChoices', 'productChoiceReadinessUnknown', 'intakeReview',
-    'evidence', 'space', 'severity', 'created', 'updated',
+    'evidenceCount', 'space', 'severity', 'created', 'updated',
 ];
+/** Every frontmatter key this writer emits. A save regenerates these; any other key is the author's
+ *  (packages/mcp-server/src/author-frontmatter.ts). */
+exports.INTENT_MD_FRONTMATTER_KEYS = FRONTMATTER_ORDER;
 /**
  * Captions this codebase writes into an intent.md, as opposed to anything an author wrote.
  *
@@ -12844,7 +12918,8 @@ function serializeIntentMd(spec, opts = {}) {
         // Body outcomes stay plain, interoperable list items. The optional recipe is a generic
         // extension in frontmatter, keyed by outcome position so old readers simply ignore it.
         outcomeMeasurements: outcomeMeasurements.length ? outcomeMeasurements : undefined,
-        evidence: opts.evidence?.length || undefined,
+        // Not `evidence`: IntentSpec defines that as the list of items, so a count there is invalid.
+        evidenceCount: opts.evidence?.length || undefined,
         space: opts.space?.name,
         severity: opts.severity,
         created: opts.created,
@@ -13111,6 +13186,73 @@ function standInHintFor(field, standIns) {
         return `The \`## ${heading}\` section wasn't evaluated. Put ${content} under \`## ${into}\`.`;
     });
     return hints.length ? hints.join(' ') : undefined;
+}
+
+
+/***/ }),
+
+/***/ 8643:
+/***/ ((__unused_webpack_module, exports) => {
+
+"use strict";
+
+/**
+ * Unknown top-level frontmatter fields, as warnings.
+ *
+ * IntentSpec section 4 says a validator SHOULD warn about these to catch typos. None did until
+ * 2026-12-24: `edgecases` for `edgeCases` validated clean, so the edge cases were never read.
+ *
+ * pathmodeio/validate-intentspec-action keeps a copy of this file as src/unknownFields.ts. Change
+ * both together.
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.FIELDS_BEYOND_SCHEMA = exports.INTENTSPEC_FIELDS = void 0;
+exports.unknownFieldWarnings = unknownFieldWarnings;
+/** Every top-level field IntentSpec v1.2 defines. unknownFields.test.ts holds this to the published schema. */
+exports.INTENTSPEC_FIELDS = [
+    'id', 'status', 'version', 'objective', 'problemSeverity', 'userGoal', 'outcomes', 'healthMetrics',
+    'verification', 'scope', 'constraints', 'edgeCases', 'evidence', 'strategicAlignment',
+    'alignmentNotes', 'createdAt', 'updatedAt',
+];
+/** Defined outside schema.json: the title (SPEC.md section 2), the published intent.md profile, and
+ *  the bookkeeping Pathmode writes. unknownFields.test.ts holds this to the writer's own list. */
+exports.FIELDS_BEYOND_SCHEMA = [
+    'title', 'stage',
+    'readiness', 'source', 'specVersion', 'repoBodyRevision', 'syncedBody', 'syncedFields',
+    'origin', 'authorization', 'authorizationNote', 'outcomeMeasurements', 'productChoices',
+    'productChoiceReadinessUnknown', 'intakeReview', 'evidenceCount', 'space', 'severity', 'created', 'updated',
+];
+function editDistance(a, b) {
+    let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+        const next = [i];
+        for (let j = 1; j <= b.length; j++) {
+            next[j] = Math.min(next[j - 1] + 1, row[j] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        }
+        row = next;
+    }
+    return row[b.length];
+}
+const plain = (field) => field.toLowerCase().replace(/[^a-z0-9]/g, '');
+function closestField(field) {
+    const name = plain(field);
+    const same = exports.INTENTSPEC_FIELDS.find(candidate => plain(candidate) === name);
+    if (same || name.length < 4 || name.length > 40)
+        return same;
+    return exports.INTENTSPEC_FIELDS
+        .map(candidate => ({ candidate, distance: editDistance(name, plain(candidate)) }))
+        .filter(({ candidate, distance }) => distance <= (plain(candidate).length > 5 ? 2 : 1))
+        .sort((a, b) => a.distance - b.distance)[0]?.candidate;
+}
+/** One sentence per unknown field, in document order. */
+function unknownFieldWarnings(frontmatter) {
+    const known = new Set([...exports.INTENTSPEC_FIELDS, ...exports.FIELDS_BEYOND_SCHEMA]);
+    return Object.keys(frontmatter).filter(field => !known.has(field)).map(field => {
+        const closest = closestField(field);
+        return `Unknown field ${JSON.stringify(field)}. ${closest
+            ? `Did you mean "${closest}"?`
+            : 'IntentSpec does not define it, so other tools may ignore it.'}`;
+    });
 }
 
 
@@ -71208,7 +71350,7 @@ module.exports = /*#__PURE__*/JSON.parse('{"$schema":"http://json-schema.org/dra
 /***/ ((module) => {
 
 "use strict";
-module.exports = {"rE":"2.8.1"};
+module.exports = {"rE":"2.9.0"};
 
 /***/ })
 

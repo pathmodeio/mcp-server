@@ -164,6 +164,10 @@ pathmode validate specs/login.md
 
 Required fields are `id`, `status`, `objective`, and `outcomes`. `status` must be one of `draft`, `validated`, `approved`, `shipped`, or `verified`. See the [full standard](https://intentspec.org/spec) for the optional fields.
 
+Files are checked against IntentSpec v1.2, the same rules as the GitHub Action: at least one outcome, well-formed `evidence`, `scope` and `verification`, and evidence anchors that point at an item that exists.
+
+A frontmatter field IntentSpec does not define gets a warning, with a suggestion when it looks like a typo. Warnings do not change the exit code.
+
 ### `login`
 
 | Option | Description | Default |

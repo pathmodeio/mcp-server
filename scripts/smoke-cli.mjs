@@ -119,6 +119,35 @@ check('validate names a field absent from both frontmatter and body', () => {
     assert(out.includes('objective'), `missing field "objective" not reported: ${out.trim()}`);
 });
 
+check('validate warns about a misspelt field without failing (exit 0)', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'pathmode-validate-'));
+    const file = path.join(dir, 'intent.md');
+    writeFileSync(file, [
+        '---', 'id: "t"', 'status: "draft"', 'objective: "Someone is blocked"',
+        'outcomes:', '  - "Something observable happens"', 'edgecases: []', '---', '',
+    ].join('\n'));
+    const { code, out } = run(['validate', file]);
+    assert(code === 0, `exit ${code}: ${out.trim()}`);
+    assert(out.includes('Did you mean "edgeCases"?'), `no warning for "edgecases": ${out.trim()}`);
+});
+
+for (const [name, lines, code, expected] of [
+    ['rejects an empty outcomes list', ['outcomes: []'], 1, '/outcomes'],
+    ['accepts an empty frontmatter list beside a section with items', ['outcomes: []', '---', '## Outcomes', '- Something observable happens'], 0, 'valid'],
+    ['rejects evidence that is a number', ['outcomes: [x]', 'evidence: 3'], 1, '/evidence'],
+    ['rejects verification that is not a list of text', ['outcomes: [x]', 'verification: {checks: []}'], 1, '/verification'],
+    ['rejects an anchor to an item that does not exist', ['outcomes: [x]', 'evidence: [{type: friction, excerpt: T-1, anchors: ["outcome:3"]}]'], 1, '"outcome:3" does not resolve'],
+    ['accepts an anchor to an outcome in the body', ['evidence: [{type: friction, excerpt: T-1, anchors: ["outcome:0"]}]', '---', '## Outcomes', '- Something observable happens'], 0, 'valid'],
+]) {
+    check(`validate ${name} (v1.2)`, () => {
+        const file = path.join(mkdtempSync(path.join(tmpdir(), 'pathmode-validate-')), 'intent.md');
+        writeFileSync(file, ['---', 'id: "t"', 'status: "draft"', 'objective: "Someone is blocked"', ...lines, ...(lines.includes('---') ? [] : ['---']), ''].join('\n'));
+        const result = run(['validate', file]);
+        assert(result.code === code, `exit ${result.code}, expected ${code}: ${result.out.trim()}`);
+        assert(result.out.includes(expected), `output missing ${expected}: ${result.out.trim()}`);
+    });
+}
+
 check('validate reports a missing file (exit 1)', () => {
     const { code, out } = run(['validate', 'does-not-exist.md']);
     assert(code === 1, `exit ${code}, expected 1`);

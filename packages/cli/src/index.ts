@@ -22,6 +22,8 @@ import path from 'path';
 import Ajv from 'ajv';
 import { PathmodeClient, loadConfig, type PathmodeConfig } from './api-client';
 import { verifyAndSaveLogin } from './login';
+import { resolveAnchorErrors } from '../../intentspec-format/anchors';
+import { unknownFieldWarnings } from '../../intentspec-format/unknownFields';
 
 const program = new Command();
 
@@ -47,21 +49,25 @@ function buildValidationSubject(content: string): Record<string, unknown> {
         typeof outcome === 'string' ? outcome : outcome.text
     );
 
+    // An empty frontmatter list yields to a section that has items (SPEC.md section 2).
+    const holdsItems = (field: string) => Object.prototype.hasOwnProperty.call(data, field)
+        && !(Array.isArray(data[field]) && data[field].length === 0);
+
     return {
         ...data,
         ...(!Object.prototype.hasOwnProperty.call(data, 'objective') && parsed.objective
             ? { objective: parsed.objective }
             : {}),
-        ...(!Object.prototype.hasOwnProperty.call(data, 'outcomes') && outcomes.length > 0
+        ...(!holdsItems('outcomes') && outcomes.length > 0
             ? { outcomes }
             : {}),
-        ...(!Object.prototype.hasOwnProperty.call(data, 'constraints') && parsed.constraints.length > 0
+        ...(!holdsItems('constraints') && parsed.constraints.length > 0
             ? { constraints: parsed.constraints }
             : {}),
-        ...(!Object.prototype.hasOwnProperty.call(data, 'edgeCases') && parsed.edgeCases.length > 0
+        ...(!holdsItems('edgeCases') && parsed.edgeCases.length > 0
             ? { edgeCases: parsed.edgeCases }
             : {}),
-        ...(!Object.prototype.hasOwnProperty.call(data, 'healthMetrics') && parsed.healthMetrics.length > 0
+        ...(!holdsItems('healthMetrics') && parsed.healthMetrics.length > 0
             ? { healthMetrics: parsed.healthMetrics }
             : {}),
     };
@@ -104,7 +110,13 @@ const validateIntent = async (file: string) => {
         const validate = ajv.compile(schema);
         const valid = validate(data);
 
-        if (valid) {
+        // Warnings only: an unknown field never changes the verdict or the exit code.
+        for (const warning of unknownFieldWarnings(parseFrontmatter(content).data)) {
+            console.warn(chalk.yellow(`\u26A0 ${warning}`));
+        }
+
+        const anchorErrors = valid ? resolveAnchorErrors(data) : [];
+        if (valid && anchorErrors.length === 0) {
             console.log(chalk.green(`\u2705 ${file} is a valid IntentSpec!`));
             process.exit(0);
         } else {
@@ -113,6 +125,7 @@ const validateIntent = async (file: string) => {
                 const errorPath = (err as any).instancePath || (err as any).dataPath || 'Root';
                 console.error(chalk.yellow(`- ${errorPath} ${err.message}`));
             });
+            anchorErrors.forEach(error => console.error(chalk.yellow(`- ${error}`)));
             process.exit(1);
         }
     } catch (error) {
