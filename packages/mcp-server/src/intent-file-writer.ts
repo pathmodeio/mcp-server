@@ -1,6 +1,7 @@
 import { createHash } from 'crypto';
 import { canonicalRepoBodySnapshot } from '../../intentspec-format/repoBodySnapshot';
 import { carryAuthorContent } from './author-content';
+import { carryAuthorFrontmatter } from './author-frontmatter';
 import { formatIntentMd, renderConfirmationsSection, spliceConfirmationsSection, type IntentFields } from './intent-compiler';
 import { parseIntentMarkdown, type LocalIntent } from './local-reader';
 import { computeReadinessVerdict, formatReadinessFrontmatter, type ReadinessVerdict } from './readiness';
@@ -99,6 +100,8 @@ export interface RenderIntentFileInput {
     /** false: carry only the previous file's confirmations, not its author content. A pull with
      *  --discard-local, and the authorized-body comparison in revision-sync.ts, use this. */
     keepAuthorContent?: boolean;
+    /** true: also carry frontmatter keys no field holds. Local saves only (author-frontmatter.ts). */
+    keepAuthorFrontmatter?: boolean;
     /** The confirmations to write, instead of the previous file's (revision-sync.ts). */
     confirmations?: Record<string, unknown>[];
 }
@@ -109,6 +112,9 @@ export interface RenderedIntentFile {
     /** Author text kept because no field holds it, and text dropped because a field now would. */
     kept: string[];
     dropped: string[];
+    /** Frontmatter keys kept, and keys the previous file held that this one does not. */
+    keptFrontmatter: string[];
+    removedFrontmatter: string[];
     syncedBody?: string;
     syncedFields?: Record<string, string>;
 }
@@ -141,12 +147,17 @@ export function renderIntentFile(input: RenderIntentFileInput): RenderedIntentFi
         // vouch for a different intent's text.
         const prior = input.confirmations ?? (input.previous != null ? parseIntentMarkdown(input.previous).confirmations ?? [] : []);
         if (prior.length) content = spliceConfirmationsSection(content, renderConfirmationsSection(prior as never));
+        const frontmatter = input.previous != null
+            ? carryAuthorFrontmatter(input.previous, content, input.keepAuthorFrontmatter === true)
+            : { content, carried: [], removed: [] };
+        content = frontmatter.content;
+        const keys = { keptFrontmatter: frontmatter.carried, removedFrontmatter: frontmatter.removed };
         // Author text the spec has no field for survives the rewrite (author-content.ts).
         if (input.previous != null && input.keepAuthorContent !== false) {
             const carried = carryAuthorContent(input.previous, content);
-            return { content: carried.content, kept: carried.carried, dropped: carried.dropped };
+            return { content: carried.content, kept: carried.carried, dropped: carried.dropped, ...keys };
         }
-        return { content, kept: [] as string[], dropped: [] as string[] };
+        return { content, kept: [] as string[], dropped: [] as string[], ...keys };
     };
     if (!input.stampSyncedBody) return { ...render(), verdict };
     // The fingerprint reads neither `syncedBody` nor timestamps, so rendering once to measure and

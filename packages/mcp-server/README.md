@@ -211,7 +211,7 @@ Restart Claude Code. The skills register at session start and auto-invoke when y
 | `check_intent_readiness` | The deterministic preflight: six calibrated gates, no model call, the same spec always gets the same verdict. With no arguments it resolves the `intent.md` bound to this repository (at the root, else the single one in `intent/`); clients that declare no workspace roots (Grok Build, Codex, and most programmatic clients) pass `repoRoot` with the repository's absolute path, and `path` names one file when `intent/` holds several |
 | `confirm_intent_dimension` | Resolve a dimension the gate READ but could not confirm (it matches a fixed English and Finnish vocabulary and misses valid phrasing, including other languages), or waive one as not applicable |
 | `answer_product_choice` | Record a person's explicit answer to one open product choice in `intent.md`, or take one back. The accepted claims enter the spec and a decision is logged, exactly as a workspace review would; the answer carries the person's words, is marked answered locally (unverified), and reopens if the choice is edited. A blanket "go with the recommendations" is refused. Keyless mode only |
-| `intent_save` | Save an intent spec to the repository's `intent.md`: the root file, else the single one in `intent/`, else a new root file |
+| `intent_save` | Save an intent spec to the repository's `intent.md`: the root file, else the single one in `intent/`, else a new root file. Takes the same `repoRoot` as the preflight, and so do the two tools above |
 | `intent_export` | Export as `.cursorrules`, a `CLAUDE.md` or `AGENTS.md` section, or an Outcomes rubric |
 | `intent_import` | Adopt an existing OpenSpec change as the intent record; the change folder is never modified |
 
@@ -623,8 +623,27 @@ would refuse:
 - Nothing under `.git` is ever written, and a link to a different file inside the repository, such as
   `package.json`, is refused. A `CLAUDE.md` linked to `AGENTS.md` works.
 
-When a save is refused because the repository differs, restart the MCP server in the
-repository you are working in.
+When a save is refused because the repository differs, pass `repoRoot` with the absolute path of
+the repository you are working in, or restart the MCP server there. `intent_save`,
+`confirm_intent_dimension` and `answer_product_choice` accept it, with narrower rules than the
+launch directory has:
+
+```
+intent_save { "spec": { ... }, "repoRoot": "/Users/me/work/checkout" }
+```
+
+- The folder must be in a Git repository, but not one that is your whole home directory.
+- Only `intent.md`, `intent/intent.md` and `intent/<feature>/intent.md` are written, the places
+  preflight reads. Hidden folders such as `.claude/` and `.git/` are refused.
+- When the client declares workspace roots, `repoRoot` must be inside one of them. When it supports
+  roots but returns none, the save is refused.
+- A symbolic link out of the repository, or to another file in it, is refused.
+- In connected mode, a repository adopted into a different workspace is refused. `localDraft: true`
+  still saves there. `confirm_intent_dimension` confirms the intent in the repository you named.
+
+A server started in a plugin's own folder by a client with no workspace roots, as Google
+Antigravity does, never uses that folder. Preflight and the three tools ask for `repoRoot`.
+`intent_export`, `intent_import` and `sync_context` do not take `repoRoot`, so they refuse there.
 
 ### What a save keeps
 

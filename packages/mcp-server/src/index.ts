@@ -40,6 +40,7 @@ import { resolve, isAbsolute, relative, dirname, join, basename } from 'path';
 import { readFileSync, existsSync, mkdirSync, statSync, realpathSync } from 'fs';
 import { PathmodeClient, loadConfig, ApiIntent, ApiError } from './api-client';
 import { readLocalIntents, intentFileProblem, readIntentMeta, readIntentMetaFromContent, readIntentFile, parseIntentMarkdown, type LocalIntent } from './local-reader';
+import { type DeclaredRoots, launchedInPluginFolder, otherWorkspaceBlocker, PASS_REPO_ROOT, resolveNamedWriteTarget } from './named-write-root';
 import { withIntentFileLock } from './intent-write-lock';
 import { answerLocalChoice } from './local-choice-answer';
 import { resolveRemoteDigest, resolveRepoDigest, resolveWorkspaceDirs } from './repo-id';
@@ -56,6 +57,7 @@ import {
     ambiguousIntentFilesRefusal,
     ambiguousRootsRefusal,
     explicitRootAbsentRefusal,
+    normalizeRepoRoot,
     repoBoundPreflightRefusal,
     resolveExplicitIntent,
     resolveExplicitRepoRoot,
@@ -63,6 +65,7 @@ import {
 } from './repo-bound-preflight';
 import { fsIntentFileIO, INTENT_FILE_NAME, listRelative, locateIntentFile } from './intent-file-location';
 import { renderIntentFile } from './intent-file-writer';
+import { keepMeasurements, unreadableMeasurements } from './author-frontmatter';
 import { assessRevision, pullIntentFile, revisionLine, type PullResult, type RevisionState } from './revision-sync';
 import type { NotAuthorizedBody, RevisionChangedBody } from '../../intentspec-format/executionDelivery';
 import { replaceFile } from './replace-file';
@@ -350,11 +353,16 @@ function normalizeText(value: string | null | undefined): string {
  * reaches, so a symbolic link cannot carry it out of the project (write-confinement.ts).
  */
 function resolveWriteWithinProject(requestedPath: string, kind: 'file' | 'folder' = 'file'): string {
+    if (launchedInPluginFolder()) {
+        throw new Error('Not written. This server was started in a plugin\'s folder, not in your project, and this tool writes only where the server was started.');
+    }
     const resolved = resolveWithinProject(requestedPath);
     const escape = writeEscapes(resolved, process.cwd(), kind);
     if (escape) throw new Error(`Not written. ${escape}`);
     return resolved;
 }
+
+const realOrResolved = (p: string): string => { try { return realpathSync(p); } catch { return resolve(p); } };
 
 function resolveWithinProject(requestedPath: string): string {
     const root = process.cwd();
@@ -405,18 +413,21 @@ type RepoIntentResolution =
  * Global MCP configurations launch the server from an arbitrary directory, so cwd is only a
  * fallback for clients that do not advertise roots. Declared roots win even when cwd happens to
  * contain a different intent.md. `rootsInspected` records which of the two was consulted, because
- * the two absences call for different repairs (repo-bound-preflight.ts).
+ * the two absences call for different repairs (repo-bound-preflight.ts). A launch directory that is
+ * a plugin's folder is no fallback at all: the plugin's own intent.md is not the user's.
+ * `declaredRoots` is what a repository named with `repoRoot` is held to (named-write-root.ts).
  */
-async function repoDirsForPreflight(): Promise<{ dirs: string[]; rootsInspected: boolean }> {
+async function repoDirsForPreflight(): Promise<{ dirs: string[]; rootsInspected: boolean; declaredRoots: DeclaredRoots }> {
     const canListRoots = !!server.server.getClientCapabilities()?.roots;
     if (canListRoots) {
         const dirs = await resolveWorkspaceDirs(
             () => server.server.listRoots(undefined, { timeout: 2000 }),
             {} as NodeJS.ProcessEnv,
         );
-        if (dirs.length > 0) return { dirs: Array.from(new Set(dirs.map(dir => resolve(dir)))), rootsInspected: true };
+        const roots = Array.from(new Set(dirs.map(dir => resolve(dir))));
+        if (roots.length > 0) return { dirs: roots, rootsInspected: true, declaredRoots: roots };
     }
-    return { dirs: [process.cwd()], rootsInspected: false };
+    return { dirs: launchedInPluginFolder() ? [] : [process.cwd()], rootsInspected: false, declaredRoots: canListRoots ? [] : null };
 }
 
 /** Resolve on every read: an editor may change workspace roots while the server stays alive. */
@@ -545,17 +556,40 @@ async function repoRevisionState(filePath: string, asksForThisIntent = false): P
  *     names one. An absolute path must stay inside the launch directory.
  *   - The parent folder must exist. The write never creates folders, so a typo cannot scatter
  *     intent files.
+ *   - `repoRoot`: the agent names a repository other than the launch directory. Its own, narrower
+ *     rules are in named-write-root.ts. Without it, a server started in a plugin's folder by a
+ *     client that declares no roots refuses. `acceptsRepoRoot` is false for a tool without the
+ *     argument, so its refusal does not suggest one.
  */
-async function resolveWriteTarget(requested: string | undefined): Promise<{ path: string } | { error: string }> {
+async function resolveWriteTarget(
+    requested: string | undefined,
+    repoRoot?: string,
+    acceptsRepoRoot = true,
+): Promise<{ path: string; root: string } | { error: string }> {
     const launch = process.cwd();
     const realOf = (dir: string) => { try { return realpathSync(dir); } catch { return resolve(dir); } };
     const isLaunch = (dir: string) => realOf(dir) === realOf(launch);
-    const { dirs, rootsInspected } = await repoDirsForPreflight();
+    const { dirs, rootsInspected, declaredRoots } = await repoDirsForPreflight();
+    // Named and launch directory are the same place: the launch directory's own rules apply below.
+    // Not in a plugin folder, which is never the repository (named-write-root.ts).
+    if (repoRoot !== undefined) {
+        const named = normalizeRepoRoot(repoRoot, dir => existsSync(dir));
+        if (launchedInPluginFolder() || 'message' in named || !isLaunch(named.dir)) {
+            return resolveNamedWriteTarget(repoRoot, requested, declaredRoots);
+        }
+    }
+    const nameIt = acceptsRepoRoot ? `${PASS_REPO_ROOT} Or restart` : 'Restart';
+    if (!rootsInspected && launchedInPluginFolder()) {
+        return {
+            error: `✗ Not written. This server was started in a plugin's folder (${launch}) and the MCP client declares no workspace `
+                + `roots, so nothing says which repository this is for. ${nameIt} the MCP server in that repository. No file was written.`,
+        };
+    }
     const elsewhere = (file: string) => `✗ Not written. The intent this session reads is ${file}, in a different repository from `
-        + `the one this server writes to (${launch}). Restart the MCP server in that repository, or save there from a session `
+        + `the one this server writes to (${launch}). ${nameIt} the MCP server in that repository, or save there from a session `
         + 'launched in it. No file was written.';
     const launchNotARoot = `✗ Not written. This server writes to its launch directory (${launch}), which is not one of the `
-        + `workspace roots this session is about (${dirs.join(', ')}). Restart the MCP server in the repository you are `
+        + `workspace roots this session is about (${dirs.join(', ')}). ${nameIt} the MCP server in the repository you are `
         + 'working in. No file was written.';
     const launchIsRepository = !rootsInspected || dirs.some(isLaunch);
 
@@ -611,7 +645,13 @@ async function resolveWriteTarget(requested: string | undefined): Promise<{ path
     // Default, relative and absolute targets alike: the real path the write reaches (write-confinement.ts).
     const escape = writeEscapes(target, launch);
     if (escape) return { error: `✗ Not written. ${escape}` };
-    return { path: target };
+    return { path: target, root: launch };
+}
+
+/** A write's result, attributed to the repository the agent named, as the preflight's is. */
+function attributeToNamedRoot<T extends object>(result: T, repoRoot: string | undefined): T {
+    const named = repoRoot === undefined ? undefined : normalizeRepoRoot(repoRoot, dir => existsSync(dir));
+    return named && 'dir' in named ? attributeToRepoDir(result, named.dir) : result;
 }
 
 /** The union of evidence IDs an intent cites: directly linked + section anchors + decision-cited.
@@ -2111,12 +2151,12 @@ server.registerTool(
                     );
                 }
                 if (named.kind === 'absent') {
-                    const realOf = (p: string) => { try { return realpathSync(p); } catch { return resolve(p); } };
-                    const launchDir = process.cwd();
-                    const savesHere = realOf(named.dir) === realOf(launchDir);
+                    // Ask the write itself, so the refusal never recommends a save that would be refused.
+                    const write = await resolveWriteTarget(undefined, repoRoot);
+                    const saveBlocker = 'error' in write ? write.error.replace(/^✗ Not written\. /, '') : null;
                     return attributeToRepoDir(
-                        refusal('no_repo_intent', explicitRootAbsentRefusal(named.dir, launchDir, savesHere, named.otherMarkdown)
-                            + (savesHere ? `\n\n${noIntentWorkflow(isLocalMode ? 'local' : 'cloud')}` : '')),
+                        refusal('no_repo_intent', explicitRootAbsentRefusal(named.dir, saveBlocker, named.otherMarkdown)
+                            + (saveBlocker === null ? `\n\n${noIntentWorkflow(isLocalMode ? 'local' : 'cloud')}` : '')),
                         named.dir,
                     );
                 }
@@ -2184,12 +2224,13 @@ server.registerTool(
             spec: intentSpecObject,
             localDraft: z.boolean().optional().describe('Save an unconnected local draft, even with an API key. Use before repository adoption. Cannot detach an already connected file or apply a change request. With overwrite: true and a spec without an id, it starts the NEXT proposal in place of a connected file: that file is retained in .pathmode/retired/ with its cloud identity, and the draft is adopted next.'),
             path: z.string().optional().describe('File path, relative to the project root or absolute inside it; ".." out of the project is rejected. Defaults to the intent file check_intent_readiness reads: intent.md at the root, else the single intent/**/intent.md, else a new root intent.md. Required when intent/ holds several; pass an absolute path when several workspace roots each carry an intent.md. The folder must exist.'),
+            repoRoot: z.string().optional().describe('Absolute path of the Git repository you are working in. Pass the same one as to check_intent_readiness when your MCP client declares no workspace roots, or this server was started elsewhere. Only a file named intent.md is written there.'),
             overwrite: z.boolean().optional().describe('Replace the file even when it already holds a DIFFERENT intent. Default false — the save is refused instead, so an unrelated spec is never clobbered.'),
             changeRequestId: z.string().uuid().optional().describe('Structured PM request this save deliberately applies. Requires baseRepoBodyRevision. A productChoices or decisions request is applied by the server from the request itself; save it with no other body edits.'),
             baseRepoBodyRevision: z.string().regex(/^[a-f0-9]{64}$/i).optional().describe('Exact base revision carried by the change request. Requires changeRequestId.'),
         },
     },
-    async ({ spec, path, overwrite, changeRequestId, baseRepoBodyRevision, localDraft }) => withIntentFileLock(() => performIntentSave(
+    async ({ spec, path, repoRoot, overwrite, changeRequestId, baseRepoBodyRevision, localDraft }) => withIntentFileLock(async () => attributeToNamedRoot(await performIntentSave(
         spec,
         path,
         overwrite,
@@ -2198,7 +2239,9 @@ server.registerTool(
             ? { id: changeRequestId, baseRepoBodyRevision }
             : undefined,
         localDraft,
-    )),
+        undefined,
+        repoRoot,
+    ), repoRoot)),
 );
 
 /**
@@ -2225,6 +2268,7 @@ async function performIntentSave(
      * proposals only, so an agent's save payload still cannot carry a human judgment.
      */
     resolvedChoiceContext?: IntentFields['context'],
+    repoRoot?: string,
 ): Promise<{ content: { type: 'text'; text: string }[]; isError?: boolean }> {
     {
         const saveLocally = isLocalMode || localDraft;
@@ -2237,8 +2281,10 @@ async function performIntentSave(
                 isError: true,
             };
         }
-        const target = await resolveWriteTarget(path);
+        const target = await resolveWriteTarget(path, repoRoot);
         if ('error' in target) return { content: [{ type: 'text' as const, text: target.error }], isError: true };
+        const otherWorkspace = saveLocally || repoRoot === undefined ? null : await otherWorkspaceBlocker(target.root, requireCloudClient());
+        if (otherWorkspace) return { content: [{ type: 'text' as const, text: `✗ Not saved. ${otherWorkspace}` }], isError: true };
         const filePath = target.path;
         const existing = readIntentMeta(filePath);
         // A file that cannot be read has no identity to compare, so the collision check below would
@@ -2332,6 +2378,15 @@ async function performIntentSave(
         if (spec.decisions === undefined && decision.action === 'update') {
             fields.decisions = readIntentFile(filePath)?.decisions;
         }
+        // Connected, the workspace holds the recipes and keeps one a save leaves out.
+        let lostMeasurements: string[] = [];
+        let unreadableRecipes = 0;
+        if (saveLocally && decision.action === 'update') {
+            const kept = keepMeasurements(fields.outcomes as never, readIntentFile(filePath)?.outcomes ?? []);
+            fields.outcomes = kept.outcomes as IntentFields['outcomes'];
+            lostMeasurements = kept.lost;
+            unreadableRecipes = existsSync(filePath) ? unreadableMeasurements(readFileSync(filePath, 'utf-8')) : 0;
+        }
         let verdict = computeReadinessVerdict(fields);
 
         // The push and the file write are one ordered unit; see push-spec.ts for why the write
@@ -2347,6 +2402,8 @@ async function performIntentSave(
         let keptDecisions: string[] = [];
         let keptAuthorContent: string[] = [];
         let droppedAuthorContent: string[] = [];
+        let keptFrontmatter: string[] = [];
+        const removedFrontmatter = new Set<string>();
 
         const writeSpecFile = (opts: { canonicalIntent?: Record<string, unknown>; canonicalId: string; specVersion?: string; sourceUrl?: string; origin?: string | null; authorization?: string | null; authorizationNote?: string | null; decisions?: PushDecision[]; repoBodyRevision?: string | null }) => {
             if (opts.canonicalIntent) {
@@ -2388,13 +2445,16 @@ async function performIntentSave(
                 // a local edit from a file that is merely behind. Keyless files carry neither.
                 repoBodyRevision: connected ? opts.repoBodyRevision : undefined,
                 stampSyncedBody: connected,
+                keepAuthorFrontmatter: !connected,
                 previous: decision.action === 'update' && existsSync(filePath) ? readFileSync(filePath, 'utf-8') : null,
             });
             verdict = rendered.verdict;
             keptAuthorContent = rendered.kept;
             droppedAuthorContent = rendered.dropped;
+            keptFrontmatter = rendered.keptFrontmatter;
+            rendered.removedFrontmatter.forEach(key => removedFrontmatter.add(key));
             try {
-                replaceFile(filePath, rendered.content, { root: process.cwd() });
+                replaceFile(filePath, rendered.content, { root: target.root });
             } catch (error) {
                 if (!connected) throw error;
                 throw new Error(`The workspace saved this spec, but ${filePath} was not updated: ${error instanceof Error ? error.message : String(error)} `
@@ -2528,10 +2588,10 @@ async function performIntentSave(
         // connected session already has its own offer below, so it never gets this one.
         const openChoices = verdict.openProductChoices ?? [];
         const askOwnership = isLocalMode && hasOpenChoices && shouldAskOwnership(filePath, canonicalId, openChoices);
-        // adopt runs from the launch directory, which is where this server writes (resolveWriteTarget).
-        const launchRoot = (() => { try { return realpathSync(process.cwd()); } catch { return process.cwd(); } })();
-        if (askOwnership) recordOwnershipAsked(filePath, canonicalId, openChoices, launchRoot);
-        const draftRel = relative(launchRoot, filePath);
+        // adopt runs from the repository written to: the launch directory, or the one named with repoRoot.
+        const writeRoot = realOrResolved(target.root);
+        if (askOwnership) recordOwnershipAsked(filePath, canonicalId, openChoices, writeRoot);
+        const draftRel = relative(writeRoot, realOrResolved(filePath));
         const fileArg = `--file=${draftRel && !draftRel.startsWith('..') && !isAbsolute(draftRel) ? draftRel : basename(filePath)}`;
         const ownershipOffer = askOwnership
             ? [localHandoffOffer({ adoptCommand: `${cliCommand('adopt', process.argv)} ${shellArg(fileArg)} --handoff` })]
@@ -2577,6 +2637,22 @@ async function performIntentSave(
                     : []),
                 ...(droppedAuthorContent.length
                     ? ['', 'Removed from the file, because this save left empty the field it would now be read as:', ...droppedAuthorContent.map(x => `  - ## ${x.slice(0, 80)}`)]
+                    : []),
+                ...(lostMeasurements.length
+                    ? ['', 'Measurement recipes removed, because no outcome has this text any more. Send the recipe with the reworded outcome to keep it:', ...lostMeasurements.map(x => `  - ${x.slice(0, 80)}`)]
+                    : []),
+                ...(unreadableRecipes
+                    ? ['', `${unreadableRecipes} measurement ${unreadableRecipes === 1 ? 'recipe' : 'recipes'} in the previous file could not be read, so this save removed ${unreadableRecipes === 1 ? 'it' : 'them'}. Send a complete recipe with its outcome to record it again.`]
+                    : []),
+                ...(keptFrontmatter.length
+                    ? ['', 'Frontmatter kept from the file, unchanged:', ...keptFrontmatter.map(x => `  - ${JSON.stringify(x.slice(0, 80))}`),
+                        ...(keptFrontmatter.includes('evidence') ? ['Evidence anchors point at list positions. If this save reordered, added or removed items, check that they still match.'] : [])]
+                    : []),
+                ...(removedFrontmatter.size
+                    ? ['', saveLocally
+                        ? 'Frontmatter removed, because it would override or contradict what this save wrote:'
+                        : 'Frontmatter removed, because the workspace record does not hold it:',
+                    ...[...removedFrontmatter].map(x => `  - ${JSON.stringify(x.slice(0, 80))}`)]
                     : []),
                 '',
                 ...(!hasOpenChoices ? readinessNote : []),
@@ -2641,7 +2717,7 @@ server.registerTool(
          * corresponds to this change, and the first smoke run of this tool proved the failure
          * mode by silently morphing an unrelated v3 intent into the imported change.
          */
-        const writeTarget = await resolveWriteTarget(intentPath);
+        const writeTarget = await resolveWriteTarget(intentPath, undefined, false);
         if ('error' in writeTarget) return { content: [{ type: 'text' as const, text: writeTarget.error }] };
         const targetAbs = writeTarget.path;
         const targetRel = relative(process.cwd(), targetAbs);
@@ -2743,20 +2819,22 @@ server.registerTool(
             observable: z.string().optional().describe('confirm + outcomes: how you would see it.'),
             reason: z.string().optional().describe('waive: why this dimension does not apply.'),
             humanApproved: z.boolean().optional().describe('waive only. Set ONLY after the user has explicitly approved the waiver. Recorded as a human decision that this environment cannot verify.'),
-            path: z.string().optional().describe('Local mode only: path to the intent file. Defaults to the one check_intent_readiness reads: intent.md at the root, else the single intent/**/intent.md.'),
-            intentId: z.string().optional().describe('Cloud mode: confirm on a specific saved intent. Defaults to the current intent.'),
+            path: z.string().optional().describe('Local mode, or with repoRoot: path to the intent file. Defaults to the one check_intent_readiness reads: intent.md at the root, else the single intent/**/intent.md.'),
+            repoRoot: z.string().optional().describe('Absolute path of the Git repository you are working in. Pass the same one as to check_intent_readiness when your MCP client declares no workspace roots, or this server was started elsewhere. Only a file named intent.md is written there.'),
+            intentId: z.string().optional().describe('Cloud mode: confirm on a specific saved intent. Defaults to the intent in repoRoot when you pass one, else the current intent.'),
         },
     },
-    async ({ dimension, action, actor, problem, outcome, observable, reason, humanApproved, path, intentId }) => withIntentFileLock(async () => {
+    async ({ dimension, action, actor, problem, outcome, observable, reason, humanApproved, path, repoRoot, intentId }) => withIntentFileLock(async () => {
         /**
          * Local and cloud differ ONLY in where the spec is read from and where the record is
          * written. Everything between — which states are confirmable, what a record must name,
          * how it is anchored — is computed once, so the two modes cannot drift into disagreeing
          * about what a confirmation means.
          */
-        // The file matters only in local mode, so only local mode refuses an ambiguous intent/ folder.
-        const target = await resolveWriteTarget(path);
-        if ('error' in target && isLocalMode) return { content: [{ type: 'text' as const, text: target.error }], isError: true };
+        // Connected, the file matters only when the agent named its repository, so only then, or in
+        // local mode, does an unusable target refuse.
+        const target = await resolveWriteTarget(path, repoRoot);
+        if ('error' in target && (isLocalMode || repoRoot !== undefined)) return { content: [{ type: 'text' as const, text: target.error }], isError: true };
         const filePath = 'error' in target ? resolve(process.cwd(), INTENT_FILE_NAME) : target.path;
         let existing: { confirmations: { dimension?: string }[] } & Record<string, unknown>;
         let cloudTargetId: string | undefined;
@@ -2769,10 +2847,25 @@ server.registerTool(
             existing = fromFile as never;
         } else {
             const cloud = requireCloudClient();
+            let wantedId = intentId;
+            if (repoRoot !== undefined && 'path' in target) {
+                // The named repository's own intent, never the workspace's current one (S1-16).
+                const refuse = (why: string) => ({ content: [{ type: 'text' as const, text: `✗ Not confirmed. ${why}` }], isError: true });
+                const otherWorkspace = await otherWorkspaceBlocker(target.root, cloud);
+                if (otherWorkspace) return refuse(otherWorkspace);
+                const fileId = readIntentMeta(filePath)?.id;
+                if (!fileId && !intentId) {
+                    return refuse(`${existsSync(filePath) ? `${filePath} has no id` : `There is no intent file at ${filePath}`}, so nothing says which workspace intent to confirm. Save it with intent_save first, or pass intentId.`);
+                }
+                if (fileId && intentId && fileId !== intentId) {
+                    return refuse(`intentId is ${intentId}, but ${filePath} holds ${fileId}. Pass only the one you mean.`);
+                }
+                wantedId = intentId ?? fileId!;
+            }
             // Re-read the FULL record. The list projection is a different shape, and grading a
             // listed row is how the cloud preflight could never pass (mcp-server 1.14.1).
-            const listed = intentId ? undefined : pickCurrentIntent(await cloud.listIntents());
-            cloudTargetId = intentId || (listed as { id?: string } | undefined)?.id;
+            const listed = wantedId ? undefined : pickCurrentIntent(await cloud.listIntents());
+            cloudTargetId = wantedId || (listed as { id?: string } | undefined)?.id;
             const record = cloudTargetId
                 ? await cloud.getIntent(cloudTargetId).catch(() => undefined)
                 : undefined;
@@ -2780,10 +2873,11 @@ server.registerTool(
                 return {
                     content: [{
                         type: 'text' as const,
-                        text: intentId
-                            ? `✗ No intent with id "${intentId}" in this workspace.`
+                        text: wantedId
+                            ? `✗ No intent with id "${wantedId}" in this workspace.`
                             : '✗ No intents found in this workspace. Create one first, then confirm.',
                     }],
+                    ...(repoRoot !== undefined ? { isError: true } : {}),
                 };
             }
             existing = { ...record, confirmations: (record.confirmations ?? []) as { dimension?: string }[] } as never;
@@ -2892,7 +2986,7 @@ server.registerTool(
         } else {
             const writeResult = writeConfirmationRecord({
                 read: () => readFileSync(filePath, 'utf-8'),
-                write: (content) => replaceFile(filePath, content, { root: process.cwd() }),
+                write: (content) => replaceFile(filePath, content, { root: 'error' in target ? process.cwd() : target.root }),
                 dimension,
                 record: record as Record<string, unknown>,
                 anchor,
@@ -2963,10 +3057,11 @@ localOnly.registerTool(
                 })).min(1).max(8).describe('What this answer adds to the spec: outcomes, constraints, or edge cases (an edge case needs a scenario).'),
             }).optional().describe('change only.'),
             path: z.string().optional().describe('Path to the intent file. Defaults to the one check_intent_readiness reads: intent.md at the root, else the single intent/**/intent.md.'),
+            repoRoot: z.string().optional().describe('Absolute path of the Git repository you are working in. Pass the same one as to check_intent_readiness when your MCP client declares no workspace roots, or this server was started elsewhere. Only a file named intent.md is written there.'),
         },
     },
-    async ({ choiceId, action, answer, humanApproved, reason, alternative, path }) => withIntentFileLock(async () => {
-        const target = await resolveWriteTarget(path);
+    async ({ choiceId, action, answer, humanApproved, reason, alternative, path, repoRoot }) => withIntentFileLock(async () => {
+        const target = await resolveWriteTarget(path, repoRoot);
         if ('error' in target) return { content: [{ type: 'text' as const, text: target.error }], isError: true };
         const intent = readIntentFile(target.path);
         if (!intent) return { content: [{ type: 'text' as const, text: `✗ No intent file at ${target.path}. Save one with intent_save first.` }] };
@@ -2978,7 +3073,7 @@ localOnly.registerTool(
         // Written through the one save path, so the version, confirmations, author content, and
         // readiness stamp are handled exactly as for any other save.
         const saved = await performIntentSave(
-            localIntentAsSpecInput(result.intent), target.path, false, 'answer_product_choice', undefined, false, result.intent.context,
+            localIntentAsSpecInput(result.intent), target.path, false, 'answer_product_choice', undefined, false, result.intent.context, repoRoot,
         );
         const savedText = saved.content[0]?.text ?? '';
         if (saved.isError || savedText.startsWith('✗')) return saved;

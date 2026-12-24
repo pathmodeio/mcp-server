@@ -190,25 +190,22 @@ describe('resolveExplicitRepoRoot', () => {
 });
 
 describe('explicitRootAbsentRefusal', () => {
-    it('offers intent_save only when saving would create the file in the named root', () => {
-        expect(explicitRootAbsentRefusal('/work/app', '/work/app', true)).toMatch(/intent_save\)/);
+    it('offers intent_save with the same repoRoot', () => {
+        expect(explicitRootAbsentRefusal('/work/app', null)).toContain('intent_save with `repoRoot` "/work/app"');
     });
 
-    // intent_save writes relative to the launch directory. Under a global MCP config that is not
-    // the repository, and recommending it would put the new intent.md in the wrong folder.
-    it('does not recommend intent_save when the server was launched elsewhere, and says why', () => {
-        const text = explicitRootAbsentRefusal('/work/app', '/Users/me', false);
+    it('does not recommend a save that would be refused, and says why', () => {
+        const text = explicitRootAbsentRefusal('/work/app', 'repoRoot /work/app is not in a Git repository.');
         expect(text).not.toMatch(/Write the intent first/);
-        expect(text).toContain('/Users/me');
-        expect(text).toMatch(/not to repoRoot/);
+        expect(text).toContain('intent_save cannot write there: repoRoot /work/app is not in a Git repository;');
     });
 
     it('says the current intent was not used', () => {
-        expect(explicitRootAbsentRefusal('/work/app', '/Users/me', false)).toMatch(/current intent was not used/i);
+        expect(explicitRootAbsentRefusal('/work/app', null)).toMatch(/current intent was not used/i);
     });
 
     it('names the Markdown it found in intent/', () => {
-        expect(explicitRootAbsentRefusal('/work/app', '/work/app', true, ['/work/app/intent/checkout.md']))
+        expect(explicitRootAbsentRefusal('/work/app', null, ['/work/app/intent/checkout.md']))
             .toContain('intent/checkout.md');
     });
 });

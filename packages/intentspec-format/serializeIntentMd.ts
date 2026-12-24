@@ -178,7 +178,7 @@ export interface SerializeIntentMdOptions {
     authorizationNote?: string | null;
     severity?: string;
     space?: SerializableSpaceContext | null;
-    /** Rendered as `## Supporting Evidence` and counted into the `evidence:` frontmatter key. */
+    /** Rendered as `## Supporting Evidence` and counted into the `evidenceCount` frontmatter key. */
     evidence?: SerializableEvidence[];
 }
 
@@ -360,8 +360,12 @@ export function renderConfirmationsBody(records: SerializableConfirmation[] | un
 const FRONTMATTER_ORDER = [
     'id', 'version', 'status', 'readiness', 'source', 'specVersion', 'repoBodyRevision', 'syncedBody', 'syncedFields',
     'origin', 'authorization', 'authorizationNote', 'outcomeMeasurements', 'productChoices', 'productChoiceReadinessUnknown', 'intakeReview',
-    'evidence', 'space', 'severity', 'created', 'updated',
+    'evidenceCount', 'space', 'severity', 'created', 'updated',
 ] as const;
+
+/** Every frontmatter key this writer emits. A save regenerates these; any other key is the author's
+ *  (packages/mcp-server/src/author-frontmatter.ts). */
+export const INTENT_MD_FRONTMATTER_KEYS: readonly string[] = FRONTMATTER_ORDER;
 
 /**
  * Captions this codebase writes into an intent.md, as opposed to anything an author wrote.
@@ -491,7 +495,8 @@ export function serializeIntentMd(spec: SerializableIntent, opts: SerializeInten
         // Body outcomes stay plain, interoperable list items. The optional recipe is a generic
         // extension in frontmatter, keyed by outcome position so old readers simply ignore it.
         outcomeMeasurements: outcomeMeasurements.length ? outcomeMeasurements : undefined,
-        evidence: opts.evidence?.length || undefined,
+        // Not `evidence`: IntentSpec defines that as the list of items, so a count there is invalid.
+        evidenceCount: opts.evidence?.length || undefined,
         space: opts.space?.name,
         severity: opts.severity,
         created: opts.created,

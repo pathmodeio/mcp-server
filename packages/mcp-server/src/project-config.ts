@@ -104,17 +104,25 @@ function storedCredential(workspaceId: string, origin: string, homeDir: string):
     return null;
 }
 
-export function loadProjectConnection(cwd = process.cwd(), homeDir = os.homedir()): PathmodeConfig | null {
+/** The workspace and address a repository was adopted into, whether or not a credential is stored. */
+export function readProjectBinding(cwd = process.cwd()): ProjectBinding | null {
     const binding = readJson(projectBindingFile(cwd));
     const workspaceId = typeof binding?.workspaceId === 'string' ? binding.workspaceId.trim() : '';
     if (!UUID_RE.test(workspaceId)) return null;
+    return binding?.apiUrl === undefined ? { workspaceId } : { workspaceId, apiUrl: normalizeApiUrl(binding.apiUrl) ?? 'invalid' };
+}
+
+export function loadProjectConnection(cwd = process.cwd(), homeDir = os.homedir()): PathmodeConfig | null {
+    const binding = readProjectBinding(cwd);
+    if (!binding) return null;
+    const { workspaceId } = binding;
 
     // The repository chooses the workspace and may name the origin it was adopted at. It never
     // chooses where a credential is sent: each protected home file is stored for exactly one
     // (workspace, origin) pair and carries its own destination. A malicious branch can therefore
     // at most select among credentials this user already stored, and a binding that names an
     // origin with no stored credential connects nowhere.
-    if (binding?.apiUrl === undefined) {
+    if (binding.apiUrl === undefined) {
         // An older binding: the single pre-origin file is all this repository was ever bound to.
         const secret = readSecret(legacyWorkspaceFile(workspaceId, homeDir));
         return secret ? { ...secret, workspaceId } : null;

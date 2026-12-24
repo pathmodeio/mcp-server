@@ -28,8 +28,8 @@ export function repoBoundPreflightRefusal(
           + 'specific saved intent. The workspace current intent was not used: it belongs to whatever was open '
           + 'last, not to this repository.'
         : 'Pathmode could not resolve this repository: the MCP client declared no usable workspace roots and the '
-          + `server launch directory has no intent.md.${hint} Pass \`repoRoot\` with the absolute path of the repository `
-          + 'you are working in, or pass intentId or spec explicitly. The workspace current intent was not used '
+          + `server was not started in a repository with an intent.md.${hint} Pass \`repoRoot\` with the absolute path of `
+          + 'the repository you are working in, here and to intent_save, or pass intentId or spec explicitly. The workspace current intent was not used '
           + 'because it may belong to a different repository. If you cannot tell which repository the person means, '
           + 'ask for its location before saving; never replace a different intent.';
 }
@@ -113,6 +113,33 @@ export type ExplicitRepoRootResolution<T> =
     | { kind: 'ambiguous'; dir: string; paths: string[] }
     | { kind: 'invalid'; message: string };
 
+/** The directory `repoRoot` names, or why it names none. Shared by the preflight and the writes. */
+export function normalizeRepoRoot(
+    repoRoot: string,
+    isDirectory: (dir: string) => boolean,
+): { dir: string } | { message: string } {
+    let raw = repoRoot.trim();
+    if (/^file:\/\//i.test(raw)) raw = decodeURIComponent(raw.replace(/^file:\/\//i, ''));
+    if (!raw) {
+        return { message: 'repoRoot is empty. Pass the absolute path of the repository you are working in.' };
+    }
+    if (!isAbsolute(raw)) {
+        return {
+            message: `repoRoot must be an absolute path; "${raw}" is relative, and a relative path would resolve `
+                + 'against the server\'s launch directory, which is the guess this argument replaces. Pass the '
+                + 'absolute path of the repository you are working in.',
+        };
+    }
+    const dir = resolve(raw);
+    if (!isDirectory(dir)) {
+        return {
+            message: `repoRoot "${dir}" is not a directory on the machine this server runs on. Pass the repository `
+                + 'path as that machine sees it.',
+        };
+    }
+    return { dir };
+}
+
 export function resolveExplicitRepoRoot<T>(
     repoRoot: string,
     io: {
@@ -121,27 +148,9 @@ export function resolveExplicitRepoRoot<T>(
         readIntent: (path: string) => T | null;
     },
 ): ExplicitRepoRootResolution<T> {
-    let raw = repoRoot.trim();
-    if (/^file:\/\//i.test(raw)) raw = decodeURIComponent(raw.replace(/^file:\/\//i, ''));
-    if (!raw) {
-        return { kind: 'invalid', message: 'repoRoot is empty. Pass the absolute path of the repository you are working in.' };
-    }
-    if (!isAbsolute(raw)) {
-        return {
-            kind: 'invalid',
-            message: `repoRoot must be an absolute path; "${raw}" is relative, and a relative path would resolve `
-                + 'against the server\'s launch directory, which is the guess this argument replaces. Pass the '
-                + 'absolute path of the repository you are working in.',
-        };
-    }
-    const dir = resolve(raw);
-    if (!io.isDirectory(dir)) {
-        return {
-            kind: 'invalid',
-            message: `repoRoot "${dir}" is not a directory on the machine this server runs on. Pass the repository `
-                + 'path as that machine sees it.',
-        };
-    }
+    const named = normalizeRepoRoot(repoRoot, io.isDirectory);
+    if ('message' in named) return { kind: 'invalid', message: named.message };
+    const { dir } = named;
     const location = io.locate(dir);
     if (location.kind === 'ambiguous') return { kind: 'ambiguous', dir, paths: location.paths };
     if (location.kind === 'absent') return { kind: 'absent', dir, otherMarkdown: location.otherMarkdown };
@@ -150,21 +159,18 @@ export function resolveExplicitRepoRoot<T>(
 }
 
 /**
- * The named repository has no intent.md. intent_save writes relative to the server's launch
- * directory, not to repoRoot, so it is offered as the repair only when the two are the same
- * directory. Offering it otherwise would put the new intent.md in some other folder. The caller
- * decides `savesHere` by comparing real paths, since `/var` and `/private/var` name one macOS folder.
+ * The named repository has no intent.md. intent_save with the same `repoRoot` is the repair, unless
+ * something stops that write (`saveBlocker`, from named-write-root.ts); then the refusal says what,
+ * rather than recommend a call that would be refused.
  */
 export function explicitRootAbsentRefusal(
     dir: string,
-    launchDir: string,
-    savesHere: boolean,
+    saveBlocker: string | null,
     otherMarkdown: string[] = [],
 ): string {
-    const save = savesHere
-        ? 'Write the intent first (intent_save), or pass `spec` inline to grade a draft before saving'
-        : `Pass \`spec\` inline to grade a draft. intent_save writes to the server's launch directory (${launchDir}), `
-          + 'not to repoRoot, so saving from this session would not create the file there';
+    const save = saveBlocker === null
+        ? `Write the intent first (intent_save with \`repoRoot\` ${JSON.stringify(dir)}), or pass \`spec\` inline to grade a draft before saving`
+        : `Pass \`spec\` inline to grade a draft. intent_save cannot write there: ${saveBlocker.replace(/\.$/, '')}`;
     return `No intent.md at ${dir}, at its root or in an intent/ folder, so there is nothing there to preflight.`
         + `${otherMarkdownHint(dir, otherMarkdown, NAME_THE_FILE)} ${save}; or pass \`intentId\` to check `
         + 'a specific saved intent. The workspace current intent was not used: it belongs to whatever was open last, '

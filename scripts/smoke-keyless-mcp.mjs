@@ -632,6 +632,77 @@ const SPEC = {
     }
     sOtherLaunch.close();
 
+    // ── Started in a plugin's folder by a client with no roots (named-write-root.ts) ──
+    // Google Antigravity does exactly this, and Pathmode's plugin folder has its own intent.md. On
+    // 1.46.0 a preflight in any project passed on that file, and no save could reach the project.
+    const plugin = realpathSync(mkdtempSync(path.join(tmpdir(), 'pathmode-plugin-')));
+    const userRepo = realpathSync(mkdtempSync(path.join(tmpdir(), 'pathmode-user-repo-')));
+    const untracked = realpathSync(mkdtempSync(path.join(tmpdir(), 'pathmode-untracked-')));
+    mkdirSync(path.join(userRepo, '.git'));
+    const pluginIntent = '# The plugin\'s own intent\n\n## Objective\nNot the user\'s.\n';
+    writeFileSync(path.join(plugin, 'intent.md'), pluginIntent);
+    const userIntent = path.join(userRepo, 'intent.md');
+    const sPlugin = new McpSession({ cwd: plugin, roots: null, env: { PLUGIN_ROOT: plugin } });
+    await sPlugin.init();
+    const inPlugin = (name, args) => sPlugin.send('tools/call', { name, arguments: args });
+    const blind = await inPlugin('check_intent_readiness', {});
+    check(blind.result?.isError === true && /`repoRoot`/.test(folderText(blind)) && !/plugin's own intent/.test(folderText(blind)),
+        'in a plugin folder, preflight asks for repoRoot and never grades the plugin\'s intent', folderText(blind).slice(0, 300));
+    check(!/plugin's own intent/.test(await sPlugin.call('list_intents', {})), 'in a plugin folder, list_intents does not offer the plugin\'s intent');
+    for (const [name, args] of [
+        ['intent_save', { spec: SPEC }],
+        ['confirm_intent_dimension', { dimension: 'objective', action: 'confirm', actor: 'agent', problem: 'x' }],
+        ['answer_product_choice', { choiceId: 'pricing', action: 'use', answer: 'yes', humanApproved: true }],
+        ['intent_export', { format: 'agents-md', spec: SPEC }],
+    ]) {
+        const refused = await inPlugin(name, args);
+        check(refused.result?.isError === true && /Not written/.test(folderText(refused)), `in a plugin folder, ${name} without repoRoot writes nothing`, folderText(refused).slice(0, 300));
+    }
+    const firstRun = folderText(await inPlugin('check_intent_readiness', { repoRoot: userRepo }));
+    check(firstRun.includes(`intent_save with \`repoRoot\` "${userRepo}"`) && firstRun.includes('STOP before changing product code'),
+        'a named repository with no intent gets the proposal workflow and the save that works', firstRun.slice(0, 400));
+    const pluginChoice = { ...PRODUCT_CHOICE, state: undefined, claims: [{ field: 'constraint', text: 'Use current prices' }] };
+    const savedThere = await inPlugin('intent_save', { spec: { ...SPEC, productChoices: [pluginChoice] }, repoRoot: userRepo, localDraft: true });
+    check(!savedThere.result?.isError && existsSync(userIntent), 'intent_save with repoRoot writes intent.md in the named repository', folderText(savedThere).slice(0, 300));
+    check(folderText(savedThere).includes('--file=intent.md --handoff'), 'the handoff command names the file from the repository it was written to', folderText(savedThere).slice(0, 600));
+    const answered = await inPlugin('answer_product_choice', { choiceId: 'pricing', action: 'use', answer: 'Use the current price', humanApproved: true, repoRoot: userRepo });
+    check(!answered.result?.isError && /Use the current price/.test(readFileSync(userIntent, 'utf8')), 'answer_product_choice with repoRoot records the answer there', folderText(answered).slice(0, 300));
+    const passed = folderText(await inPlugin('check_intent_readiness', { repoRoot: userRepo }));
+    check(/Preflight passed/.test(passed) && passed.includes(`intent.md in ${userRepo} (repoRoot)`), 'the saved intent then passes preflight there', passed.slice(0, 300));
+    const vague = { ...SPEC, objective: 'Kundene finner ikke ordrestatus uten å ringe.', productChoices: undefined };
+    await inPlugin('intent_save', { spec: vague, repoRoot: userRepo });
+    const confirmed = await inPlugin('confirm_intent_dimension', { dimension: 'objective', action: 'confirm', actor: 'customers', problem: 'they must phone to learn the order status', repoRoot: userRepo });
+    check(!confirmed.result?.isError && folderText(confirmed).includes(userIntent), 'confirm_intent_dimension with repoRoot works on that file', folderText(confirmed).slice(0, 300));
+    for (const [label, args] of [
+        ['a folder Git does not track', { repoRoot: untracked }],
+        ['a file that is not intent.md', { repoRoot: userRepo, path: 'README.md' }],
+        ['a path outside the repository', { repoRoot: userRepo, path: '../intent.md' }],
+    ]) {
+        const refused = await inPlugin('intent_save', { spec: SPEC, ...args });
+        check(refused.result?.isError === true && /Not written/.test(folderText(refused)), `intent_save refuses ${label}`, folderText(refused).slice(0, 300));
+    }
+    check(!existsSync(path.join(untracked, 'intent.md')) && !existsSync(path.join(userRepo, 'README.md')), 'a refused save leaves no file behind');
+    check(readFileSync(path.join(plugin, 'intent.md'), 'utf8') === pluginIntent && !existsSync(path.join(plugin, 'AGENTS.md')), 'the plugin\'s folder is untouched');
+    sPlugin.close();
+
+    // A client that declares roots keeps repoRoot inside them.
+    const sOutside = new McpSession({ cwd: otherLaunch, roots: [userRepo] });
+    await sOutside.init();
+    const inside = await sOutside.send('tools/call', { name: 'intent_save', arguments: { spec: SPEC, repoRoot: userRepo } });
+    check(!inside.result?.isError, 'repoRoot reaches a declared root the server was not started in', folderText(inside).slice(0, 300));
+    const outside = await sOutside.send('tools/call', { name: 'intent_save', arguments: { spec: SPEC, repoRoot: REPO } });
+    check(outside.result?.isError === true && /outside the workspace roots/.test(folderText(outside)), 'repoRoot never reaches past the declared roots', folderText(outside).slice(0, 300));
+    sOutside.close();
+
+    // A client that supports roots and names none leaves the limit unknown, so nothing is written.
+    const sNoAnswer = new McpSession({ cwd: otherLaunch, roots: [] });
+    await sNoAnswer.init();
+    const before = readFileSync(userIntent, 'utf8');
+    const unknown = await sNoAnswer.send('tools/call', { name: 'intent_save', arguments: { spec: { ...SPEC, title: 'Must not land' }, repoRoot: userRepo, overwrite: true } });
+    check(unknown.result?.isError === true && /returned none this server can read/.test(folderText(unknown)) && readFileSync(userIntent, 'utf8') === before,
+        'repoRoot is refused when the client supports roots but names none', folderText(unknown).slice(0, 300));
+    sNoAnswer.close();
+
     // ── Writes are held to the repository the preflight resolves (Codex review of 0e1d77ec) ──
     // An extra declared folder with no intent must not block a save in the repository the server
     // was launched in.
@@ -1039,6 +1110,67 @@ const SPEC = {
     const pingText = JSON.stringify(pings);
     check(!/cold-start|abandon|\/etc\//.test(pingText), 'no spec content and no file path in the payload', pingText);
     s5.close();
+
+    // ── repoRoot in connected mode: the named repository's own workspace and intent ──
+    // The connection is fixed at launch, so a repository adopted elsewhere must not be saved
+    // through it, and a confirmation must reach the named intent, not the workspace's current one.
+    const OWN_WORKSPACE = '11111111-1111-4111-8111-111111111111';
+    const OTHER_WORKSPACE = '99999999-9999-4999-8999-999999999999';
+    const NAMED_ID = '22222222-2222-4222-8222-222222222222';
+    const CURRENT_ID = '33333333-3333-4333-8333-333333333333';
+    const hostedIntent = (id) => ({ id, title: SPEC.title, objective: 'Kundene finner ikke ordrestatus uten å ringe.', outcomes: [], status: 'approved', specVersion: 'v1', confirmations: [] });
+    const requests = [];
+    const workspaceStub = createServer((req, res) => {
+        req.resume();
+        req.on('end', () => {
+            requests.push(`${req.method} ${req.url}`);
+            const id = req.url.match(/^\/api\/v1\/intents\/([0-9a-f-]{36})$/)?.[1];
+            const body = req.url === '/api/v1/connection/verify' ? { ok: true, workspaceId: OWN_WORKSPACE }
+                : id ? hostedIntent(id) : req.url.startsWith('/api/v1/intents') ? { intents: [hostedIntent(CURRENT_ID)] } : { ok: true };
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify(body));
+        });
+    });
+    await new Promise((r) => workspaceStub.listen(0, '127.0.0.1', r));
+    const workspaceUrl = `http://127.0.0.1:${workspaceStub.address().port}`;
+    const boundRepo = realpathSync(mkdtempSync(path.join(tmpdir(), 'pathmode-bound-repo-')));
+    mkdirSync(path.join(boundRepo, '.git'));
+    mkdirSync(path.join(boundRepo, '.pathmode'));
+    const bindTo = (workspaceId) => writeFileSync(path.join(boundRepo, '.pathmode/config.json'), JSON.stringify({ workspaceId, apiUrl: workspaceUrl }));
+    const sBound = new McpSession({ cwd: mkdtempSync(path.join(tmpdir(), 'pathmode-bound-launch-')), env: { PATHMODE_API_KEY: 'pm_live_smoke_bound', PATHMODE_API_URL: workspaceUrl } });
+    await sBound.init();
+    const boundCall = async (name, args) => {
+        requests.length = 0;
+        const r = await sBound.send('tools/call', { name, arguments: { ...args, repoRoot: boundRepo } });
+        return { refused: r.result?.isError === true, text: r.result?.content?.map((c) => c.text).join('\n') ?? '', intents: requests.filter((q) => q.includes('/intents')) };
+    };
+    const CONFIRM = { dimension: 'objective', action: 'confirm', actor: 'customers', problem: 'they phone to learn the order status' };
+    const boundIntent = path.join(boundRepo, 'intent.md');
+
+    bindTo(OTHER_WORKSPACE);
+    const wrongSave = await boundCall('intent_save', { spec: SPEC });
+    check(wrongSave.refused && /different Pathmode workspace/.test(wrongSave.text) && wrongSave.intents.length === 0 && !existsSync(boundIntent),
+        'a connected save for a repository in another workspace sends and writes nothing', JSON.stringify(wrongSave).slice(0, 400));
+    const draft = await boundCall('intent_save', { spec: SPEC, localDraft: true });
+    check(!draft.refused && draft.intents.length === 0 && existsSync(boundIntent), 'a local draft is still allowed there', draft.text.slice(0, 300));
+    writeFileSync(boundIntent, `---\nid: "${NAMED_ID}"\nspecVersion: "v1"\n---\n\n# ${SPEC.title}\n\n## Objective\nKundene finner ikke ordrestatus uten å ringe.\n`);
+    const wrongConfirm = await boundCall('confirm_intent_dimension', CONFIRM);
+    check(wrongConfirm.refused && wrongConfirm.intents.length === 0, 'a confirmation for a repository in another workspace sends nothing', JSON.stringify(wrongConfirm).slice(0, 400));
+
+    bindTo(OWN_WORKSPACE);
+    const rightConfirm = await boundCall('confirm_intent_dimension', CONFIRM);
+    check(!rightConfirm.refused && rightConfirm.intents.includes(`PATCH /api/v1/intents/${NAMED_ID}`) && !rightConfirm.intents.some((q) => q.includes(CURRENT_ID)),
+        'a connected confirmation reaches the intent in the named repository', JSON.stringify(rightConfirm).slice(0, 500));
+    const conflicting = await boundCall('confirm_intent_dimension', { ...CONFIRM, intentId: CURRENT_ID });
+    check(conflicting.refused && conflicting.intents.length === 0, 'an intentId that is not the named repository\'s intent is refused', conflicting.text.slice(0, 300));
+    rmSync(boundIntent);
+    const missing = await boundCall('confirm_intent_dimension', CONFIRM);
+    check(missing.refused && missing.intents.length === 0, 'a named repository without an intent confirms nothing', missing.text.slice(0, 300));
+    requests.length = 0;
+    const unnamed = await sBound.send('tools/call', { name: 'confirm_intent_dimension', arguments: CONFIRM });
+    check(unnamed.result?.isError !== true && requests.includes(`PATCH /api/v1/intents/${CURRENT_ID}`), 'without repoRoot the current intent is confirmed, as before', JSON.stringify(requests));
+    sBound.close();
+    workspaceStub.close();
 
     // ── A designed refusal reports as refused, never as a tool error ──
     // A no-argument preflight that cannot name its repository refuses by design, and isError is

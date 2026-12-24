@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.48.0 (2026-12-24)
+
+Save an intent from a client that doesn't say which folder is open, such as Google Antigravity. Reconnect MCP clients after updating.
+
+- `intent_save`, `confirm_intent_dimension` and `answer_product_choice` accept `repoRoot`, the absolute path of the repository, as preflight already did. The folder must be in a Git repository, and only the `intent.md` locations preflight reads are written there. Calls without `repoRoot` work as before.
+- `repoRoot` stays inside the workspace roots the client declares. If the client supports roots but returns none, the save is refused. It never reaches hidden folders such as `.claude/` or `.git/`, a plugin's own folder, or a home directory that is itself a Git repository.
+- Connected, a save or confirmation with `repoRoot` is refused when that repository belongs to a different Pathmode workspace than the one the server uses. `confirm_intent_dimension` confirms the intent in the named repository, not the workspace's current one.
+- A server started in a plugin's own folder no longer treats it as your project. Before, preflight could pass on the plugin's own `intent.md` and say it was ready to build. Now preflight and saves ask for `repoRoot`, and exports refuse.
+- When a named repository has no `intent.md`, preflight gives the save call that creates it there.
+
+## 1.47.1 (2026-12-24)
+
+Saving an intent no longer deletes parts of the file it doesn't manage. Reconnect MCP clients after updating.
+
+- A local save keeps frontmatter it does not manage, such as a team's own field or IntentSpec's `evidence` and `problemSeverity`. Before, it deleted those fields without saying so.
+- It also keeps an explicit empty list such as `edgeCases: []`, and an outcome's measurement recipe while the outcome's text is unchanged. If a recipe is removed because the outcome was reworded or the recipe can't be read, the save says so.
+- A connected save still removes frontmatter the workspace does not hold, because no reviewer saw it. It now names the fields it removed.
+
 ## 1.47.0 (2026-12-23)
 
 A first review no longer needs a restart. The session that connects a repository can answer corrections and start the approved build. Update the client and restart any running listener.

@@ -547,6 +547,22 @@ export class PathmodeClient {
         this.workspaceId = config.workspaceId;
     }
 
+    /**
+     * The workspace this key belongs to, or null when that cannot be established. A key given in
+     * the environment often comes without one, so the server is asked, through the endpoint that
+     * does not count as agent activity (see setup.ts).
+     */
+    async ownWorkspaceId(): Promise<string | null> {
+        if (this.workspaceId) return this.workspaceId;
+        try {
+            const res = await this.fetch('/connection/verify', { method: 'POST', signal: AbortSignal.timeout(5000) });
+            const verified = await res.json() as { ok?: boolean; workspaceId?: unknown };
+            return res.ok && verified.ok === true && typeof verified.workspaceId === 'string' && verified.workspaceId || null;
+        } catch {
+            return null;
+        }
+    }
+
     private async fetch(path: string, options: RequestInit = {}): Promise<Response> {
         const url = `${this.apiUrl}/api/v1${path}`;
         // The key goes only to the API. A path whose dot segments resolve outside /api/v1 is refused,
