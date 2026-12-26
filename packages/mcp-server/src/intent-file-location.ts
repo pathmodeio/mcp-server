@@ -21,6 +21,8 @@ import path from 'node:path';
 
 export const INTENT_FILE_NAME = 'intent.md';
 export const INTENT_FOLDER = 'intent';
+/** Generated beside the intents (decisions-file.ts). Never an intent, so no refusal offers it as one. */
+export const DECISIONS_FILE_NAME = 'decisions.md';
 
 export type IntentFileLocation =
     | { kind: 'found'; path: string }
@@ -61,7 +63,7 @@ export function intentFolderFiles(dir: string, io: IntentFileIO = fsIntentFileIO
                 if (depth === 0) visit(full, 1);
             } else if (entry.name === INTENT_FILE_NAME) {
                 candidates.push(full);
-            } else if (/\.md$/i.test(entry.name)) {
+            } else if (/\.md$/i.test(entry.name) && !(depth === 0 && entry.name === DECISIONS_FILE_NAME)) {
                 otherMarkdown.push(full);
             }
         }

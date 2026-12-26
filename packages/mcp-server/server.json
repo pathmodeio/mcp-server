@@ -1,23 +1,23 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.pathmodeio/mcp-server",
-  "description": "Deterministic intent preflight before your agent builds: six gates, keyless, no model call.",
+  "description": "Find the product decisions a request leaves open and get them answered before your agent builds.",
   "repository": {
     "url": "https://github.com/pathmodeio/mcp-server",
     "source": "github"
   },
-  "version": "1.49.1",
+  "version": "1.50.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@pathmode/mcp-server",
-      "version": "1.49.1",
+      "version": "1.50.0",
       "transport": {
         "type": "stdio"
       },
       "environmentVariables": [
         {
-          "description": "Optional: Your Pathmode API key for team features (dependency graph, workspace context). Get one from Settings > API Keys in the Pathmode app.",
+          "description": "Optional. Leave empty to work locally. An existing Pathmode API key adds team features (team review, workspace context). Get one from Settings > API Keys in the Pathmode app.",
           "isRequired": false,
           "format": "string",
           "isSecret": true,

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.50.0 (2026-12-26)
+
+Without a workspace, an answer you give on one change now reaches later changes in the same repository. Reconnect MCP clients after updating.
+
+- After a local save, the server writes `intent/decisions.md` from the intent files. It lists each answer a person gave: the question, the decision, when to reopen it and the date, grouped under the intent file it came from. Your own words and the reasons stay in that intent file.
+- Only accepted answers recorded with a person's own words are listed. An answer the agent settled itself is left out, and taking an answer back removes it. The file says the answers are not verified.
+- Preflight on a later change tells the agent to read the file, and not to ask one of those questions again unless its reopen condition is met.
+- The reply names every write to the file. A `decisions.md` you wrote yourself is left alone, and `AGENTS.md` and `CLAUDE.md` are never edited. The first time the file is written, the agent asks whether to add one line there that tells new sessions to read it.
+- Nothing changes with a connected workspace, which already carries its approved decisions.
+- The package description and keywords describe what the server does today.
+- `@hono/node-server` moves to 2 and `hono` to 4.13.26.
+
 ## 1.49.1 (2026-12-24)
 
 Preflight accepts the examples the IntentSpec specification gives as good. Nothing that passed before fails now. Reconnect MCP clients after updating.

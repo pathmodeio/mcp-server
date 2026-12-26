@@ -2,9 +2,9 @@
   "manifest_version": "0.3",
   "name": "pathmode",
   "display_name": "Pathmode",
-  "version": "1.49.1",
-  "description": "Deterministic preflight for the intent you hand to a coding agent: six calibrated gates, the exact blockers named, no model call, no key needed.",
-  "long_description": "Pathmode MCP Server runs a deterministic preflight before your coding agent builds: check_intent_readiness scores an intent spec against six calibrated gates (title, objective, outcomes, constraints, edge cases, verification) and names the exact blockers, with no model call and no account. Keyless local mode works out of the box; specs live in intent.md in your repo, plain markdown you own, and skills for drafting, pressure-testing, and handing off intent ride along. Connect a Pathmode workspace with an API key to sync intent and evidence across a team, analyze dependency graphs, and verify pull requests against the outcomes you agreed to.",
+  "version": "1.50.0",
+  "description": "Before your coding agent builds, find the product decisions your request leaves open and send each one to the person who knows. Starts locally, no key needed.",
+  "long_description": "Pathmode MCP Server finds the product decisions a request leaves open before your coding agent builds. The agent drafts the change as intent.md and lists each open choice with a recommendation and the alternative; check_intent_readiness then gives a deterministic verdict with no model call and no account, and reports the draft as not ready while a choice is open. Answer a choice yourself, or send it to the person who knows: they answer from a link, no account needed, after one browser approval that connects the repository to a Pathmode workspace. Keyless local mode works out of the box; specs live in intent.md in your repo, plain markdown you own, and skills for drafting, pressure-testing, and handing off intent ride along. A connected workspace keeps the review history, so later builds can start from what the team decided, and can verify pull requests against the outcomes you agreed to.",
   "author": {
     "name": "Pathmode",
     "url": "https://pathmode.io"
@@ -22,9 +22,11 @@
     "pathmode",
     "intent-engineering",
     "product-development",
-    "dependency-graph",
     "ai-agents",
-    "strategic-planning"
+    "coding-agents",
+    "plan-review",
+    "human-in-the-loop",
+    "product-decisions"
   ],
   "privacy_policies": [
     "https://pathmode.io/privacy"

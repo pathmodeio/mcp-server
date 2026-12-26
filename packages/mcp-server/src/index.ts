@@ -43,6 +43,7 @@ import { readLocalIntents, intentFileProblem, readIntentMeta, readIntentMetaFrom
 import { type DeclaredRoots, launchedInPluginFolder, otherWorkspaceBlocker, PASS_REPO_ROOT, resolveNamedWriteTarget } from './named-write-root';
 import { withIntentFileLock } from './intent-write-lock';
 import { answerLocalChoice } from './local-choice-answer';
+import { decisionsFileNote, earlierDecisionsLine, refreshDecisionsFile } from './decisions-file';
 import { resolveRemoteDigest, resolveRepoDigest, resolveWorkspaceDirs } from './repo-id';
 import {
     computeReadinessVerdict,
@@ -2093,7 +2094,7 @@ server.registerTool(
         let namedDir: string | undefined;
         // The repository file graded, when there is one: connected mode also reports whether it is
         // the revision that may be built.
-        let subjectFile: { path: string; label: string } | undefined;
+        let subjectFile: { path: string; label: string; dir?: string } | undefined;
 
         if (!subject && intentId) {
             // An explicit id selects the saved record, independently of workspace roots.
@@ -2147,7 +2148,7 @@ server.registerTool(
                 }
                 subject = intent;
                 sourceNote = dir ? `${intentFileLabel(dir, file.path)} in ${dir}${named ? ' (repoRoot)' : ''}` : file.path;
-                subjectFile = { path: file.path, label: dir ? intentFileLabel(dir, file.path) : file.path };
+                subjectFile = { path: file.path, label: dir ? intentFileLabel(dir, file.path) : file.path, dir };
                 namedDir = dir;
             } else {
                 // No path, so this branch was entered for repoRoot and `named` is set.
@@ -2170,7 +2171,7 @@ server.registerTool(
                 }
                 subject = named.intent;
                 sourceNote = `${intentFileLabel(named.dir, named.path)} in ${named.dir} (repoRoot)`;
-                subjectFile = { path: named.path, label: intentFileLabel(named.dir, named.path) };
+                subjectFile = { path: named.path, label: intentFileLabel(named.dir, named.path), dir: named.dir };
                 namedDir = named.dir;
             }
         } else if (!subject) {
@@ -2196,7 +2197,7 @@ server.registerTool(
             subject = repoResolution.intent;
             const label = intentFileLabel(repoResolution.dir, repoResolution.path);
             sourceNote = label === INTENT_FILE_NAME ? 'repo-bound intent.md' : `repo-bound ${label}`;
-            subjectFile = { path: repoResolution.path, label };
+            subjectFile = { path: repoResolution.path, label, dir: repoResolution.dir };
         }
 
         const verdict = computeReadinessVerdict(subject);
@@ -2207,6 +2208,7 @@ server.registerTool(
         // status: use the same workspace read that established the revision whenever available.
         const status = coerceReadinessText(revision?.status ?? (subject as { status?: unknown }).status);
         const finished = revision && status && FINISHED_STATUSES.has(status) ? `\n${finishedIntentLine(status, subjectFile!.label)}` : '';
+        const earlierDecisions = isLocalMode && subjectFile?.dir && !finished ? earlierDecisionsLine(subjectFile.dir) : null;
         const result = {
             content: [{
                 type: 'text' as const,
@@ -2215,6 +2217,8 @@ server.registerTool(
                     // finished line already sends new work elsewhere, by its own route. Kept above
                     // "Checked:" so the Revision line stays the last thing the agent reads.
                     + (subjectFile && !finished ? `\n\n${differentChangeNote(title, subjectFile.label)}` : '')
+                    // Keyless only: answers given on earlier changes, for the proposal that note asks for.
+                    + (earlierDecisions ? `\n\n${earlierDecisions}` : '')
                     + `\n\nChecked: ${sourceNote}.`
                     + (revision ? `\n${revisionLine(revision.state, subjectFile!.label, PULL_CMD, WATCH_COMMAND)}` : '')
                     + finished,
@@ -2665,6 +2669,9 @@ async function performIntentSave(
         const ownershipOffer = askOwnership
             ? [localHandoffOffer({ adoptCommand: `${cliCommand('adopt', process.argv)} ${shellArg(fileArg)} --handoff` })]
             : [];
+        // Keyless only: a workspace carries its own approved decisions. The save has already
+        // happened, so this never fails it, and every change to the file is named in the reply.
+        const decisionsNote = isLocalMode ? decisionsFileNote(refreshDecisionsFile(writeRoot)) : [];
         return {
             content: [{
                 type: 'text' as const,
@@ -2677,6 +2684,7 @@ async function performIntentSave(
                 `✓ ${action} at ${filePath}`,
                 `REQUIRED NEXT TOOL: check_intent_readiness({ path: ${JSON.stringify(filePath)} }). Call it now, before further edits or a final summary; this save response does not replace it.`,
                 `  id: ${canonicalId} · status: ${status} · readiness: ${formatReadinessFrontmatter(verdict)}`,
+                ...decisionsNote,
                 ...(localDraft ? [
                     ...(retiredPath && existing ? [retainedLine(retiredPath, existing, filePath)] : []),
                     // The offer comes before the mechanics: the person who ran the agent may not be

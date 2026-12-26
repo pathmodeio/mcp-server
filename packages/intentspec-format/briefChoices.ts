@@ -310,6 +310,14 @@ export function readLocallyAnsweredChoices(spec: ChoiceBackingBody & { context?:
 
 
 /**
+ * The same choices as `readLocallyAnsweredChoices`, whole: for a reader that needs what was chosen,
+ * what it ruled out and when (packages/mcp-server/src/decisions-file.ts).
+ */
+export function readBackedFileChoices(spec: ChoiceBackingBody & { context?: unknown }): BriefChoice[] {
+    return classifyFileChoices(spec).flatMap(({ choice, problem }) => problem ? [] : [choice]);
+}
+
+/**
  * Resolved choices, read from an unbound file, that the spec does not back up. Each is reported
  * as still open. This is a CONSISTENCY rule, not an authorization boundary: it stops a one-word
  * state edit from reading as a decision and a "ready" spec from lacking what the decision means,

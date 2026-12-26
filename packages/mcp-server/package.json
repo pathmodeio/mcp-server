@@ -1,11 +1,11 @@
 {
   "name": "@pathmode/mcp-server",
-  "version": "1.49.1",
+  "version": "1.50.0",
   "publishConfig": {
     "access": "public"
   },
   "mcpName": "io.github.pathmodeio/mcp-server",
-  "description": "Deterministic intent preflight before your agent builds: six calibrated gates, keyless, no model call. Draft and sharpen specs in conversation, or connect a Pathmode workspace to sync intent and evidence across a team.",
+  "description": "Before your coding agent builds, find the product decisions the request leaves open and send each one to the person who knows. They answer from a link, no account needed. Starts locally with no signup or API key; specs live in intent.md.",
   "main": "dist/index.js",
   "bin": {
     "pathmode-mcp": "dist/index.js"
@@ -37,8 +37,12 @@
     "intent-engineering",
     "ai-agents",
     "product-development",
-    "dependency-graph",
-    "strategic-planning"
+    "codex",
+    "coding-agents",
+    "plan-review",
+    "human-in-the-loop",
+    "product-decisions",
+    "spec-driven-development"
   ],
   "author": "Pathmode",
   "repository": {
@@ -58,11 +62,11 @@
     "zod": "^4.5.4"
   },
   "overrides": {
-    "@hono/node-server": "^1.19.18",
+    "@hono/node-server": "^2.1.3",
     "body-parser": "^2.4.0",
     "cross-spawn": "^7.1.1",
     "fast-uri": "^3.1.9",
-    "hono": "^4.13.16",
+    "hono": "^4.13.26",
     "ip-address": "^10.7.4",
     "js-yaml": "^3.15.2"
   },

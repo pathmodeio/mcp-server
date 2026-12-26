@@ -16331,6 +16331,7 @@ exports.readGradedOutcomeTexts = readGradedOutcomeTexts;
 exports.productChoiceContextFromFrontmatter = productChoiceContextFromFrontmatter;
 exports.choiceAnchor = choiceAnchor;
 exports.readLocallyAnsweredChoices = readLocallyAnsweredChoices;
+exports.readBackedFileChoices = readBackedFileChoices;
 exports.readUnbackedProductChoices = readUnbackedProductChoices;
 const zod_1 = __nccwpck_require__(6875);
 const intakeReview_1 = __nccwpck_require__(7394);
@@ -16615,6 +16616,13 @@ function choiceAnchor(choice) {
 function readLocallyAnsweredChoices(spec) {
     return classifyFileChoices(spec).flatMap(({ choice, problem }) => problem ? []
         : [{ question: choice.question, ...(choice.answer ? { answer: choice.answer } : {}) }]);
+}
+/**
+ * The same choices as `readLocallyAnsweredChoices`, whole: for a reader that needs what was chosen,
+ * what it ruled out and when (packages/mcp-server/src/decisions-file.ts).
+ */
+function readBackedFileChoices(spec) {
+    return classifyFileChoices(spec).flatMap(({ choice, problem }) => problem ? [] : [choice]);
 }
 /**
  * Resolved choices, read from an unbound file, that the spec does not back up. Each is reported
@@ -20220,7 +20228,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.fsIntentFileIO = exports.INTENT_FOLDER = exports.INTENT_FILE_NAME = void 0;
+exports.fsIntentFileIO = exports.DECISIONS_FILE_NAME = exports.INTENT_FOLDER = exports.INTENT_FILE_NAME = void 0;
 exports.intentFolderFiles = intentFolderFiles;
 exports.locateIntentFile = locateIntentFile;
 exports.listRelative = listRelative;
@@ -20246,6 +20254,8 @@ const node_path_1 = __importDefault(__nccwpck_require__(6760));
  */
 exports.INTENT_FILE_NAME = 'intent.md';
 exports.INTENT_FOLDER = 'intent';
+/** Generated beside the intents (decisions-file.ts). Never an intent, so no refusal offers it as one. */
+exports.DECISIONS_FILE_NAME = 'decisions.md';
 exports.fsIntentFileIO = {
     isFile: p => {
         try {
@@ -20282,7 +20292,7 @@ function intentFolderFiles(dir, io = exports.fsIntentFileIO) {
             else if (entry.name === exports.INTENT_FILE_NAME) {
                 candidates.push(full);
             }
-            else if (/\.md$/i.test(entry.name)) {
+            else if (/\.md$/i.test(entry.name) && !(depth === 0 && entry.name === exports.DECISIONS_FILE_NAME)) {
                 otherMarkdown.push(full);
             }
         }

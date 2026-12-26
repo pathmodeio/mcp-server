@@ -313,6 +313,13 @@ ask you, once per draft, whether someone else needs to decide them.
 
 - If you decide them yourself, the agent records each answer with `answer_product_choice`. Nothing
   is sent anywhere.
+  Each recorded answer is also listed in `intent/decisions.md`, so a later change in the same
+  repository starts from it. The file is generated from your intent files and kept short: the
+  question, the decision, when to reopen it, and the intent file that has your words and the
+  reasons. It says the answers are not verified. Pathmode
+  never edits `AGENTS.md` or `CLAUDE.md` for this. The first time the file is written, the agent
+  asks whether to add one line there that tells new sessions to read it. A `decisions.md` you
+  wrote yourself is left alone.
 - If a colleague decides, the agent tells you that sending the question takes one browser approval,
   which connects this repository to a Pathmode workspace. Only on your yes does it run:
 
