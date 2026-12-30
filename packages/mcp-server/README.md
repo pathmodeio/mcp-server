@@ -1,5 +1,7 @@
 # @pathmode/mcp-server
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-pathmodeio-mcp-server-6e9ac89f/badge.svg)](https://www.tensorblock.co/mcp/servers/github-pathmodeio-mcp-server-6e9ac89f)
+
 Find the product decisions a request leaves open, before your coding agent builds. This server
 gives your agent `check_intent_readiness`, a deterministic preflight: six calibrated checks, no
 model call, the same verdict every run.
